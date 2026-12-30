@@ -54,7 +54,7 @@
 
   
     // Remote Auto-Update Check (Old APK detects new version/website updates automatically)
-    const CURRENT_APK_CODE = 4;
+    const CURRENT_APK_CODE = 5;
     async function checkAppUpdate() {
       try {
         const res = await fetch(`${API}/api/app-version?t=${Date.now()}`, { cache: "no-store" });
@@ -312,6 +312,12 @@
       background: rgba(6, 9, 17, 0.38); padding: 2px 8px; border-radius: 6px; margin-bottom: 4px;
     }
 
+    #labViewer.expanded {position:fixed;inset:0;z-index:9999;display:flex;flex-direction:column;background:#070f20;padding:env(safe-area-inset-top) 8px env(safe-area-inset-bottom);overflow:auto;color:#f0f7ff}
+    #labViewer.expanded .lab-stage {flex:1;min-height:140px;border:none;box-shadow:none;border-radius:0}
+    #layers3d,#sliceDepth {display:flex;align-items:center;gap:7px;font-size:12px;margin-top:9px}
+    #labViewer input[type=range] {min-width:36px;flex:1;width:0;accent-color:#29d9eb;height:30px}
+    #focusName {font-size:13px;text-align:center;padding-bottom:5px}
+    #plateFrame,#preview3d {touch-action:none}
     #view-lab3d [hidden] {display:none!important}
     .lab-stage {height:clamp(260px,39svh,480px);min-height:0;background:radial-gradient(ellipse at 50% 45%,#1a3350,#070f20 74%)}
     #threeCanvas {position:relative}
@@ -404,7 +410,7 @@
       </div>
       <div class="pills" id="subjectPills"></div>
       <div class="search-box">
-        <input class="search-input" id="yearSearch" placeholder="Search chapter or lecture..." oninput="renderMediaList()" />
+        <input class="search-input" id="yearSearch" placeholder="Search all years · chapter or lecture" oninput="searchCatalog()" maxlength="120" />
       </div>
       <div style="display:flex;align-items:center;gap:12px;justify-content:space-between;margin:12px 0">
         <small role="status" id="lectureStatus"></small>
@@ -511,6 +517,7 @@
         <button class="pill" onclick="lab.load('stomach')">Stomach</button>
         <button class="pill" onclick="lab.load('microbe', this)">Microbe</button>
       </div>
+      <div id="labViewer">
       <div class="lab-stage">
         <div id="plateFrame"><div id="plate" role="img" aria-label="Selected illustration"></div></div>
         <img id="preview3d" alt="Numbered anatomical model preview" hidden style="width:100%;height:100%;object-fit:contain">
@@ -518,13 +525,23 @@
         <div id="pins"></div>
         <div class="lab-hud-top"><span class="hud-badge" id="modelBadge"></span><span class="hud-badge" id="xrayBadge"></span></div>
       </div>
+      <div id="layers3d">
+        <button class="lab-btn" id="glass" onclick="lab.glass()">Glass</button>
+        <label for="opacity3d">Shell</label><input id="opacity3d" type="range" min="0" max="100" value="24"><output id="strength">24%</output>
+        <button class="lab-btn" id="pathways" onclick="lab.paths()">Pathways</button>
+      </div>
       <div id="tools3d">
+        <button class="lab-btn" id="expand3d" onclick="lab.expand()">Full screen</button>
+        <button class="lab-btn" id="pan3d" onclick="lab.pan()">Pan</button>
         <button class="lab-btn" id="viewMode" onclick="lab.explore()">Illustration</button>
         <button class="lab-btn" id="btnAutoRot" onclick="lab.rotate()">Rotate</button>
         <button class="lab-btn" id="btnXray" onclick="lab.slice()">Section</button>
         <button class="lab-btn" onclick="lab.zoom(-1)" aria-label="Zoom in">＋</button>
         <button class="lab-btn" onclick="lab.zoom(1)" aria-label="Zoom out">−</button>
         <button class="lab-btn" onclick="lab.reset()">Reset</button>
+      </div>
+      <label id="sliceDepth" hidden>Slice depth <input id="depth3d" type="range" min="-90" max="90" value="0"></label>
+      <div id="focusName"></div>
       </div>
       <div id="anatomyPanel">
         <div id="selectedPart" hidden>
@@ -800,12 +817,34 @@
     const lectureStatus = document.getElementById("lectureStatus");
     const refreshLectures = document.getElementById("refreshLectures");
     const compareText = new Intl.Collator("en", {numeric:true, sensitivity:"base"});
+    const normalizeTerm = text=>String(text||'').toLowerCase().replace(/hametology|haematology/g,'hematology').trim();
+    const searchTerm=()=>normalizeTerm(document.getElementById('yearSearch').value);
+    const matchesTerm=(m,q)=>normalizeTerm([m.title,m.subject,m.chapter,m.description].join(' ')).includes(q);
+    let searchTimer;
+    function searchCatalog(){
+      clearTimeout(searchTimer);
+      lectureRequest?.abort();
+      state.currentSubject="All";
+      renderSubjectPills();
+      renderMediaList();
+      lectureStatus.textContent="Searching…";
+      searchTimer=setTimeout(loadLectures,450);
+    }
+    function series(m){
+      return m.media_type==='video' && String(m.title).match(/^(.+?)\s*[-–—:]\s*(\d+)\s*$/);
+    }
+    function durationLabel(item){
+      const sec=Math.floor(Number(item.duration_sec)||0);
+      return [sec>0?Math.floor(sec/60)+':'+String(sec%60).padStart(2,'0'):'',item.file_size_mb].filter(Boolean).join(' · ');
+    }
     function sequence(a,b) {
+      const left=series(a),right=series(b);
+      if(left||right) return (!left?1:!right?-1:compareText.compare(left[1],right[1]) || Number(left[2])-Number(right[2]) || a.id-b.id);
       return compareText.compare(a.subject,b.subject) || compareText.compare(a.chapter,b.chapter)
         || compareText.compare(a.title,b.title) || a.id-b.id;
     }
-    async function lecturePage(year, after, signal) {
-      const url = API+"/api/media?year="+year+"&limit=200&after_id="+after;
+    async function lecturePage(year, after, signal, q) {
+      const url = API+"/api/media?"+(q?"q="+encodeURIComponent(q):"year="+year)+"&limit=500&after_id="+after;
       for (let attempt=0; attempt<3; attempt++) {
         const controller = new AbortController();
         const cancel = () => controller.abort();
@@ -839,15 +878,16 @@
       }
     }
     async function loadLectures() {
-      const year=state.currentYear, key="beta.catalog.v2."+year;
+      clearTimeout(searchTimer);
+      const q=searchTerm(),year=state.currentYear, key="beta.catalog.v2."+year;
       lectureRequest?.abort();
       lectureRequest=new AbortController();
       const signal=lectureRequest.signal;
       const rows=new Map();
-      state.media=state.media.filter(m=>m.year===year);
+      state.media=state.media.filter(m=>q?matchesTerm(m,q):m.year===year);
       try {
         const saved=JSON.parse(localStorage.getItem(key));
-        if (!state.media.length && Array.isArray(saved)) state.media=saved;
+        if (!state.media.length && Array.isArray(saved)) state.media=saved.filter(m=>!q||matchesTerm(m,q));
       } catch (_) {}
       state.loading=true;
       state.mediaError=false;
@@ -858,12 +898,12 @@
         if (retryAfter>Date.now()) throw new Error("Server busy (429) · Retry in "+Math.ceil((retryAfter-Date.now())/1000)+"s");
         let after=0;
         while (true) {
-          const page=await lecturePage(year,after,signal);
+          const page=await lecturePage(year,after,signal,q);
           if (signal.aborted) return;
           for (const row of page) {
-            if (row.year===year && Number.isSafeInteger(row.id)) rows.set(row.id,row);
+            if ((q||row.year===year) && Number.isSafeInteger(row.id)) rows.set(row.id,row);
           }
-          if (page.length<200) break;
+          if (page.length<500) break;
           const next=Math.max(...page.map(m=>m.id));
           if (!(next>after)) throw new Error("Catalog changed · Refresh");
           after=next;
@@ -871,8 +911,8 @@
           lectureStatus.textContent="Loading more · "+rows.size+" files";
         }
         state.media=[...rows.values()].sort(sequence);
-        try {localStorage.setItem(key,JSON.stringify(state.media));} catch (_) {}
-        lectureStatus.textContent=state.media.length+" files · Year "+year;
+        try {if(!q)localStorage.setItem(key,JSON.stringify(state.media));} catch (_) {}
+        lectureStatus.textContent=state.media.length+" files · "+(q?"All years":"Year "+year);
       } catch (err) {
         if (signal.aborted) return;
         state.mediaError=true;
@@ -890,6 +930,7 @@
 
     // Years & Media
     function selectYearTab(y, el) {
+      document.getElementById("yearSearch").value="";
       state.currentYear = y; state.currentSubject = "All";
       document.querySelectorAll("#yearPills .pill").forEach(p => p.classList.remove("active"));
       el.classList.add("active"); renderSubjectPills(); loadLectures();
@@ -901,10 +942,11 @@
         `<button class="pill ${s === state.currentSubject ? 'active' : ''}" onclick="state.currentSubject='${s.replace(/'/g,"\\'")}'; renderSubjectPills(); renderMediaList();">${s}</button>`).join("");
     }
     function renderMediaList() {
-      const q = (document.getElementById("yearSearch").value || "").toLowerCase();
+      const q = searchTerm();
       const grid = document.getElementById("mediaGrid");
       if (!state.media.length && (state.loading || state.mediaError)) {grid.replaceChildren();return;}
-      const filtered = state.media.filter(m => m.year === state.currentYear && (state.currentSubject === "All" || m.subject === state.currentSubject) && (!q || (m.title + m.chapter + m.subject).toLowerCase().includes(q)));
+      const filtered = state.media.filter(m => (q?matchesTerm(m,q):m.year===state.currentYear) &&
+        (state.currentSubject==="All" || m.subject===state.currentSubject));
       if (!filtered.length && (q || state.currentSubject!=="All")) {
         grid.textContent="No matching lectures. Try another subject or search.";
         return;
@@ -913,9 +955,9 @@
         document.getElementById("mediaGrid").innerHTML = `<div class="card" style="grid-column:1/-1;"><h3>No lectures indexed yet</h3><p>Use /upload or /manualindex in the bot to add lectures in sequence.</p></div>`;
         return;
       }
-      const groups = {};
+      const groups = Object.create(null);
       filtered.forEach(it => {
-        const key = it.subject+" — "+it.chapter;
+        const key = series(it)?.[1] || it.subject+" — "+it.chapter;
         if (!groups[key]) groups[key] = [];
         groups[key].push(it);
       });
@@ -926,8 +968,10 @@
             ${list.map((it, idx) => `
               <div class="card" onclick="openPlayer(state.media.find(m=>m.id===${it.id}))">
                 <h3>${it.demo ? "Demo · " : ""}${esc(it.title)}</h3>
-                <p>${esc(it.subject)} • ${esc(it.chapter)}</p>
-                <div class="tag-row"><span class="tag">${it.media_type.toUpperCase()}</span><span class="tag violet">${it.media_type==="video" ? "Lec "+list.slice(0,idx+1).filter(m=>m.media_type==="video").length : "Material"}</span><span class="tag green">Open</span></div>
+                <p>Year ${Number(it.year)} · ${esc(it.subject)} • ${esc(it.chapter)}</p>
+                <div class="tag-row"><span class="tag">${it.media_type==="video"?"▶ Play":esc(it.media_type.toUpperCase())}</span>
+                  ${series(it)?'<span class="tag violet">Part '+series(it)[2]+'</span>':''}
+                  <span class="tag green">${esc(durationLabel(it)||'Open')}</span></div>
               </div>`).join("")}
           </div>
         </div>`).join("");

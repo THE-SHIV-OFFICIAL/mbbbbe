@@ -11,6 +11,45 @@ const lab = (() => {
   let frameId, pinTimer, startPoint, abort;
   const size=128, pixels=new Uint8Array(size*size*4);
   const idOf=(x,y)=>{const p=(x+y*size)*4;return pixels[p+2]+256*pixels[p+1]-1};
+  let shell=.24, neural=false, pan=false, radius=1, fitDistance=1, plane, extent;
+  const internals={
+    brain:/\boptic (chiasm|tract|radiation)|tract\b|commissure|callosum|fornix|internal capsule|peduncle|lemniscus|nerve\b/i,
+    lungs:/bronch|trachea/i, heart:/valve|septum|papillary/i,
+    eye:/lens|iris|fovea|optic disc|macula|ciliary/i,
+    kidney:/pyramid|calyx|calices|pelvis|ureter|artery|vein/i,
+    bone:/spongy/i, microbe:/DNA|ribosome|plasmid|flagellum/i, stomach:/pylor|duodenum/i
+  };
+  function expand(){
+    const on=$('labViewer').classList.toggle('expanded');
+    document.body.style.overflow=on?'hidden':'';
+    $('expand3d').textContent=on?'Close':'Full screen';
+    resize();
+  }
+  document.addEventListener('keydown',e=>{if(e.key==='Escape'&&$('labViewer').classList.contains('expanded'))expand()});
+  function move(on){
+    pan=on;
+    controls.touches.ONE=on?THREE.TOUCH.PAN:THREE.TOUCH.ROTATE;
+    controls.mouseButtons.LEFT=on?THREE.MOUSE.PAN:THREE.MOUSE.ROTATE;
+    $('pan3d').classList.toggle('active',on);
+  }
+  $('opacity3d').oninput=e=>{shell=e.target.value/100;layers()};
+  $('depth3d').oninput=render;
+  let offsetX=0,offsetY=0,drag;
+  function transformPlate(){
+    const bound=(v,w)=>Math.sign(v)*Math.min(Math.abs(v),w*Math.max(0,zoomLevel-1)/2);
+    offsetX=bound(offsetX,stage.clientWidth);offsetY=bound(offsetY,stage.clientHeight);
+    $(mode==='preview'?'preview3d':'plate').style.transform='translate('+offsetX+'px,'+offsetY+'px) scale('+zoomLevel+')';
+  }
+  stage.addEventListener('pointerdown',e=>{
+    if(model||zoomLevel<=1)return;
+    stage.setPointerCapture(e.pointerId);
+    drag=[e.clientX-offsetX,e.clientY-offsetY];
+  });
+  stage.addEventListener('pointermove',e=>{
+    if(!drag||model)return;
+    offsetX=e.clientX-drag[0];offsetY=e.clientY-drag[1];transformPlate();
+  });
+  stage.addEventListener('lostpointercapture',()=>drag=null);
   function color(index) {
     if (index<swatches.length) return swatches[index];
     const c=new THREE.Color().setHSL((index*.618034)%1,.58+(index%4)*.085,.53+(index%5)*.045);
@@ -18,6 +57,11 @@ const lab = (() => {
   }
   function render() {
     if (!model || !stage.clientWidth) return;
+    if(cut && plane){
+      camera.getWorldDirection(plane.normal);
+      plane.constant=-plane.normal.dot(controls.target)-radius*Number($('depth3d').value)/100;
+    }
+    $('xrayBadge').textContent=(cut?'Slice':alone?'Solo':neural?'Paths':shell<1?'Glass':'Solid')+' · '+(fitDistance/camera.position.distanceTo(controls.target)).toFixed(1)+'×';
     renderer.render(scene,camera);
     $('pins').hidden=true;
     $('visibleParts').style.visibility='hidden';
@@ -40,6 +84,11 @@ const lab = (() => {
   function resize(){
     if (!renderer || !stage.clientWidth) return;
     camera.aspect=stage.clientWidth/stage.clientHeight;
+    if(model && extent){
+      const ratio=updateDistance()/fitDistance;
+      camera.position.sub(controls.target).multiplyScalar(ratio).add(controls.target);
+      fitDistance*=ratio;
+    }
     camera.updateProjectionMatrix();
     renderer.setSize(stage.clientWidth,stage.clientHeight,false);
     render();
@@ -54,7 +103,10 @@ const lab = (() => {
     scene=new THREE.Scene();
     camera=new THREE.PerspectiveCamera(36,1,.001,50);
     controls=new THREE.OrbitControls(camera,canvas);
-    controls.enablePan=false;
+    controls.enablePan=true;
+    controls.screenSpacePanning=true;
+    controls.touches.TWO=THREE.TOUCH.DOLLY_PAN;
+    plane=new THREE.Plane();
     controls.autoRotateSpeed=1.3;
     controls.addEventListener('change',render);
     controls.addEventListener('start',()=>rotate(false));
@@ -98,7 +150,7 @@ const lab = (() => {
   }
   function catalog(){
     const query=$('findPart').value.toLowerCase().trim().split(/\s+/);
-    const matches=parts.filter(p=>query.every(q=>(p.name+' '+p.hex).toLowerCase().includes(q)));
+    const matches=parts.filter(p=>(!neural||internals.brain.test(p.name))&&query.every(q=>(p.name+' '+p.hex).toLowerCase().includes(q)));
     $('partCount').textContent=(matches.length===parts.length?'':matches.length+' / ')+parts.length+' parts';
     $('parts').replaceChildren(...matches.map(p=>p.row));
     if (!matches.length) $('parts').textContent='No matching part. Try a shorter name.';
@@ -153,34 +205,49 @@ const lab = (() => {
     $('pins').hidden=false;
     $('visibleParts').style.visibility='visible';
   }
+  function updateDistance(){
+    const r=Math.max(.005, Math.max(extent.x/camera.aspect,extent.y,extent.z)*.5);
+    controls.minDistance=r*.035;
+    controls.maxDistance=r*12;
+    camera.near=r*.001;
+    camera.far=Math.max(20,20*r);
+    return 3.95*r;
+  }
   function fit(){
     const bounds=new THREE.Box3();
-    if(alone) parts[selected].nodes.forEach(node=>bounds.expandByObject(node));
+    if(selected>=0) parts[selected].nodes.forEach(node=>bounds.expandByObject(node));
+    else if(neural) parts.filter(p=>internals.brain.test(p.name)).forEach(p=>p.nodes.forEach(n=>bounds.expandByObject(n)));
     else bounds.setFromObject(model);
     const center=bounds.getCenter(new THREE.Vector3()), ext=bounds.getSize(new THREE.Vector3());
-    const r=Math.max(.005, Math.max(ext.x/camera.aspect,ext.y,ext.z)*.5);
+    extent=ext;
+    radius=ext.length()/2;
     controls.target.copy(center);
-    controls.minDistance=r*.65;
-    controls.maxDistance=r*12;
-    camera.position.copy(center).add(new THREE.Vector3(0,0,3.95*r));
-    camera.near=r*.005; camera.far=Math.max(20,20*r);
+    fitDistance=updateDistance();
+    camera.position.copy(center).add(new THREE.Vector3(0,0,fitDistance));
     camera.updateProjectionMatrix();
     controls.update();
   }
   function layers(){
-    const plane=new THREE.Plane(new THREE.Vector3(0,0,-1),controls.target.z);
+    $('sliceDepth').hidden=!cut;
+    $('glass').classList.toggle('active',shell<1);
+    $('strength').textContent=Math.round(shell*100)+'%';
+    $('opacity3d').value=Math.round(shell*100);
+    $('pathways').classList.toggle('active',neural);
+    $('focusName').textContent=selected<0?(pan?'Drag to move · Pinch to zoom':'Drag to rotate · Pinch to zoom · Two fingers to move'):parts[selected].name+' · '+parts[selected].hex;
     for(const p of parts){
-      const dim=selected!==-1 && p.id!==selected;
-      for(const node of p.nodes) node.visible=!(alone&&dim);
+      const inner=internals[current].test(p.name);
+      const alpha=selected>=0?(p.id===selected?1:shell):inner?1:shell;
+      const dim=alpha<1;
+      for(const node of p.nodes) node.visible=alpha>0&&!(alone&&dim);
       p.material.transparent=dim;
-      p.material.opacity=dim ? .06 : 1;
+      p.material.opacity=alpha;
       p.material.depthWrite=!dim;
       p.material.side=dim?THREE.FrontSide:THREE.DoubleSide;
-      p.idMaterial.visible=!dim;
+      p.idMaterial.visible=!dim || (selected<0 && alpha>=.5);
       p.idMaterial.clippingPlanes=p.material.clippingPlanes=cut?[plane]:[];
       p.row.setAttribute('aria-pressed',String(p.id===selected));
     }
-    $('xrayBadge').textContent=cut?'Section':alone?'Isolated':selected!==-1?'Highlighted':'All parts';
+
     $('btnXray').classList.toggle('active',cut);
     $('selectedPart').hidden=selected===-1;
     $('isolate').textContent=alone?'Show in context':'Isolate & zoom';
@@ -199,19 +266,23 @@ const lab = (() => {
       return;
     }
     rotate(false);
+    if(selected<0&&!neural)shell=.055;
     selected=i;
     cut=false;
-    if (alone) fit();
+    fit();
     $('visibleParts').replaceChildren();
     layers();
-    if(stage.getBoundingClientRect().top<0) stage.scrollIntoView({block:'center'});
+    if(!$('labViewer').classList.contains('expanded') && stage.getBoundingClientRect().top<0) stage.scrollIntoView({block:'center'});
   }
   function reset(){
-    zoomLevel=1;
+    zoomLevel=1;offsetX=offsetY=0;neural=false;
+    $('depth3d').value=0;
     $('plate').style.transform=$('preview3d').style.transform='';
     if (!model) return;
     rotate(false);
     selected=-1;alone=cut=false;
+    shell=current==='brain'?.10:current==='stomach'?1:.24;
+    move(false);
     $('findPart').value='';
     catalog();
     $('parts').scrollTop=0;
@@ -225,7 +296,7 @@ const lab = (() => {
       model.traverse(n=>{if(n.isMesh)n.geometry.dispose()});
     }
     parts.forEach(p=>{p.material?.dispose();p.idMaterial?.dispose()});
-    model=null;parts=[];
+    model=null;parts=[];extent=null;
     $('parts').replaceChildren();$('pins').replaceChildren();$('visibleParts').replaceChildren();
   }
   function view(next) {
@@ -233,6 +304,10 @@ const lab = (() => {
     if(mode!=='3d') $('pins').hidden=true;
     const active=mode==='3d';
     $('preview3d').hidden=true;
+    $('pathways').hidden=current!=='brain';
+    $('layers3d').hidden=$('pan3d').hidden=!active;
+    $('sliceDepth').hidden=true;
+    $('focusName').textContent='';
     document.querySelector('.lab-hud-top').hidden=false;
     canvas.style.display=active?'block':'none';
     $('plateFrame').hidden=active;
@@ -323,7 +398,7 @@ const lab = (() => {
       scene.add(model);
       view('3d');
       resize();reset();
-      if (key==='kidney'||key==='eye') {cut=true;layers();}
+
       const status=$('labStatus');
       status.textContent='Study colors for identification · ';
       if(metadata){
@@ -343,15 +418,22 @@ const lab = (() => {
     } finally {clearTimeout(timer)}
   }
   return {
-    load, reset, open(){if(!current)load('heart');else{resize();if(model)rotate(controls.autoRotate)}},
+    load, reset, expand,
+    pan(){move(!pan);layers()},
+    glass(){shell=shell<1?1:current==='brain'?.10:.24;layers()},
+    paths(){
+      neural=!neural;shell=neural?0:.10;selected=-1;alone=cut=false;
+      $('findPart').value='';catalog();fit();layers();
+    },
+    open(){if(!current)load('heart');else{resize();if(model)rotate(controls.autoRotate)}},
     explore(){load(current,mode==='3d'||mode==='loading')},
     rotate(){rotate(!controls.autoRotate)},
     slice(){cut=!cut;layers()},
     isolate(){alone=!alone;cut=false;fit();layers()},
     zoom(delta){
       if(!model){
-        zoomLevel=Math.max(.75,Math.min(2.25,zoomLevel-delta*.25));
-        $(mode==='preview'?'preview3d':'plate').style.transform='scale('+zoomLevel+')';
+        zoomLevel=Math.max(.75,Math.min(5,zoomLevel-delta*.25));
+        transformPlate();
       }else{
         camera.position.sub(controls.target).multiplyScalar(delta>0?1.22:1/1.22).add(controls.target);
         controls.update();

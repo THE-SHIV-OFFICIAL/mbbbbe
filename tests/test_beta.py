@@ -37,11 +37,12 @@ def test_api(monkeypatch):
             assert c.post(f"{url}/{ident}/finish").status_code == 200
             assert c.get(url+"/pending").json() == []
             for n in [12,2,1]:
-                item = dict(title=f"Lec {n}",year=1,subject="Sample",chapter="Unit 1",media_type="video",
+                item = dict(title=f"Lec {n}",description="Haematology",year=1,subject="Sample",chapter="Unit 1",media_type="video",
                             tg_channel_id=job["channel_id"],tg_message_id=20-n,file_url="https://example.org/sample.mp4")
                 assert c.post("/api/index",json=item).json()["status"] == "indexed_and_notified"
                 assert c.post("/api/index",json=item).json()["status"] == "duplicate_skipped"
             assert c.get("/api/media?subject=Sample&limit=1&offset=1").json()[0]["title"] == "Lec 2"
+            assert len(c.get("/api/media?q=Hametology&subject=Sample").json()) == 3
             url = "/api/media?year=1&subject=Sample&limit=2&after_id="
             first = c.get(url+"0").json()
             second = c.get(url+str(first[-1]["id"])).json()

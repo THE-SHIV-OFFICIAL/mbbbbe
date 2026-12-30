@@ -9,7 +9,7 @@ from zipfile import ZipFile
 ROOT = Path(__file__).resolve().parent
 APK = ROOT / "downloads/BETA.apk"
 ASSETS = ROOT / "app/assets"
-APK_SHA256 = "dbf57f792dff8a008cd01b5050f48be63303d002e866c7d9aa4b15161cdfe196"
+APK_SHA256 = "d2ba3d8bf6db72f593011357132c96ef3fea790831bf5dd62c4731f4cf771e54"
 
 
 def restore():

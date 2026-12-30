@@ -33,7 +33,7 @@ APP_DIR = ROOT_DIR / "app"
 app = FastAPI(
     title="BETA MBBS Study API",
     description="Backend API for BETA MBBS Study App, Auto-Index Bot, /upload & /broadcast, Online MCQ Tests, Practicals & 3D Lab.",
-    version="2.5.0",
+    version="2.6.0",
 )
 
 app.mount("/static/assets", StaticFiles(directory=APP_DIR / "assets"), name="assets")
@@ -248,8 +248,12 @@ def list_media(
     if media_type:
         query = query.filter(MediaItem.media_type == media_type)
     if q:
-        p = f"%{q.strip()}%"
-        query = query.filter(or_(MediaItem.title.ilike(p), MediaItem.subject.ilike(p), MediaItem.chapter.ilike(p), MediaItem.description.ilike(p)))
+        term = re.sub("hametology|haematology", "hematology", q.strip(), flags=re.I)
+        variants = {re.sub("hematology", spelling, term, flags=re.I)
+                    for spelling in ("hematology", "haematology", "hametology")}
+        fields = (MediaItem.title, MediaItem.subject, MediaItem.chapter, MediaItem.description)
+        query = query.filter(or_(*(field.icontains(value, autoescape=True)
+                                   for value in variants for field in fields)))
     def _nat_key(s):
         return [int(t) if t.isdigit() else t.lower() for t in re.split(r'(\d+)', str(s or ''))]
     if after_id is not None:
@@ -516,8 +520,8 @@ def get_app_version():
     """Remote APK & Web App version manifest for auto-update checks."""
     return {
         "app_name": os.getenv("APP_NAME", "BETA"),
-        "version_code": int(os.getenv("APP_VERSION_CODE", "4")),
-        "version_name": os.getenv("APP_VERSION_NAME", "2.5.0"),
+        "version_code": int(os.getenv("APP_VERSION_CODE", "5")),
+        "version_name": os.getenv("APP_VERSION_NAME", "2.6.0"),
         "force_update": os.getenv("APP_FORCE_UPDATE", "false").lower() == "true",
         "apk_url": "/download/android.apk",
         "release_notes": os.getenv("APP_RELEASE_NOTES", "Latest lectures, MCQ tests, Enhance Video & UI updates are live!"),

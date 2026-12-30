@@ -1,11 +1,11 @@
-const CACHE = "beta-mbbs-v3";
+const CACHE = "beta-mbbs-v4";
 const CORE = ["/", "/manifest.json", ...["views.js","structures.js","specimens.js","lab.js", "study.js", "atlas.webp", "models.json",
   "three/three.min.js", "three/GLTFLoader.js", "three/OrbitControls.js"].map(x=>"/static/assets/"+x)];
 self.addEventListener("install", event => event.waitUntil(
   caches.open(CACHE).then(cache=>cache.addAll(CORE)).then(()=>self.skipWaiting())
 ));
 self.addEventListener("activate", event => event.waitUntil((async()=>{
-  await caches.delete("beta-mbbs-v2");
+  await caches.delete("beta-mbbs-v3");
   await self.clients.claim();
 })()));
 self.addEventListener("fetch", event => {
