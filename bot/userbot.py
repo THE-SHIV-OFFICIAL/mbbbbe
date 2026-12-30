@@ -20,6 +20,7 @@ from bot.config import (
 )
 from bot.transport import request
 from bot.progress import Progress
+from bot.peers import cache_dialogs
 from bot.config import OWNER_ID, BOT_TOKEN
 from bot.config import INTERNAL_API_URL
 from bot.parser import parse_metadata
@@ -199,8 +200,7 @@ async def ensure_peer_cached(chat_id):
     except Exception:
         pass
     try:
-        async for _ in userbot.get_dialogs(limit=500):
-            pass
+        await cache_dialogs(userbot)
     except Exception:
         pass
     await userbot.get_chat(chat_id)
@@ -255,11 +255,69 @@ async def run_manual_index_job(job: dict):
 async def poll_manual_jobs():
     from api.mongo_sync import archive_worker
     archive = asyncio.create_task(archive_worker(userbot, "telegram_userbot"))
+    probe = asyncio.create_task(check_archive())
     try:
         await poll_jobs()
     finally:
         archive.cancel()
-        await asyncio.gather(archive, return_exceptions=True)
+        probe.cancel()
+        await asyncio.gather(archive, probe, return_exceptions=True)
+
+
+async def check_archive():
+    """Optional deployment check using one small approved post per channel."""
+    if os.getenv("CHECK_ARCHIVE_SAMPLE") != "1" or not os.getenv("MONGO_URI"):
+        return
+    from api.stream import check_access
+    from api.mongo_sync import database
+    for channel in os.getenv("STREAM_CHANNEL_IDS", "").split(","):
+        channel = channel.strip()
+        if not channel.startswith("-100") or not channel[1:].isdigit():
+            continue
+        try:
+            await ensure_peer_cached(int(channel))
+            candidate = None
+            async for msg in userbot.get_chat_history(int(channel), limit=30):
+                if msg.has_protected_content or msg.chat.has_protected_content:
+                    continue
+                check_access(msg, channel)
+                media = msg.video or msg.document or msg.photo
+                if not media or not media.file_size or media.file_size > 48*1024*1024:
+                    continue
+                if msg.video and media.mime_type == "video/mp4":
+                    candidate = msg
+                    break
+                if msg.photo or (msg.document and media.mime_type == "application/pdf"):
+                    candidate = msg
+            if not candidate:
+                print("[ARCHIVE] No eligible sample in recent posts", flush=True)
+                continue
+            result = await push_to_api(candidate, notify=False)
+            if not result.get("mongo"):
+                print("[ARCHIVE] Sample index failed", result.get("code"), flush=True)
+                continue
+            item = int(result["id"])
+            print(f"[ARCHIVE] Catalog saved for {result['media_type']} item {item}", flush=True)
+            db = await asyncio.to_thread(database)
+            for _ in range(60):
+                row = await asyncio.to_thread(db.media_items.find_one,
+                    {"tg_channel_id":channel,"tg_message_id":candidate.id}, {"archive":1})
+                if row and row.get("archive") in ("ready", "blocked", "failed"):
+                    break
+                await asyncio.sleep(2)
+            if not row or row.get("archive") != "ready":
+                print("[ARCHIVE] File not ready", flush=True)
+                continue
+            async with httpx.AsyncClient(timeout=20) as client:
+                response = await client.get(f"{INTERNAL_API_URL}/api/stream/{item}",
+                                            headers={"Range":"bytes=0-1023"})
+                if (response.status_code == 206 and response.headers.get("X-Media-Source") == "GridFS"
+                        and len(response.content) == min(1024, (candidate.video or candidate.document or candidate.photo).file_size)):
+                    print(f"[ARCHIVE] GridFS item {item} verified HTTP 206", flush=True)
+                else:
+                    print("[ARCHIVE] Range check failed", response.status_code, flush=True)
+        except Exception as exc:
+            print("[ARCHIVE] Sample check failed", type(exc).__name__, flush=True)
 
 
 async def poll_jobs():
@@ -279,9 +337,7 @@ async def poll_jobs():
 async def warm_dialogs():
     print("[USERBOT] Warming Telegram dialog cache...", flush=True)
     try:
-        count = 0
-        async for _ in userbot.get_dialogs(limit=500):
-            count += 1
+        count = await cache_dialogs(userbot)
         print(f"[USERBOT] Dialog cache warmed ({count} chats).", flush=True)
     except Exception as exc:
         print(f"[USERBOT WARN] Dialog warmup failed: {exc}", flush=True)

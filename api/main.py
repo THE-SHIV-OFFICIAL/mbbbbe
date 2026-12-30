@@ -84,6 +84,7 @@ def init_db_and_seed():
 async def on_startup():
     init_db_and_seed()
     if mongo_sync.configured():
+        app.state.mongo_ready = False
         app.state.restore = asyncio.create_task(restore_mongo())
 
 
@@ -91,6 +92,8 @@ async def restore_mongo():
     while True:
         try:
             await asyncio.to_thread(mongo_sync.restore_catalog, SessionLocal, IndexPayload, MediaItem)
+            app.state.mongo_ready = True
+            print("[ARCHIVE] MongoDB catalog connected and restored", flush=True)
             return
         except Exception as exc:
             logging.warning("Mongo catalog unavailable (%s), retrying", type(exc).__name__)
@@ -210,6 +213,7 @@ def verify_api_key(x_api_key: Optional[str] = Header(default=None)):
 def health(db: Session = Depends(get_db)):
     return {
         "status": "ok",
+        "mongo_catalog_loaded": getattr(app.state, "mongo_ready", False),
         "telegram_stream_ready": getattr(app.state, "telegram", None) is not None,
         "app": os.getenv("APP_NAME", "BETA"),
         "free_for_all": True,
@@ -615,6 +619,7 @@ async def serve_media(request, item, download=False):
     try:
         archived = await asyncio.to_thread(mongo_sync.archived_response, request, item, download)
         if archived is not None:
+            archived.headers["X-Media-Source"] = "GridFS"
             return archived
     except HTTPException:
         raise
