@@ -51,7 +51,7 @@
 
   
     // Remote Auto-Update Check (Old APK detects new version/website updates automatically)
-    const CURRENT_APK_CODE = 2;
+    const CURRENT_APK_CODE = 3;
     async function checkAppUpdate() {
       try {
         const res = await fetch(`${API}/api/app-version?t=${Date.now()}`, { cache: "no-store" });
@@ -390,6 +390,10 @@
       <div class="search-box">
         <input class="search-input" id="yearSearch" placeholder="Search chapter or lecture..." oninput="renderMediaList()" />
       </div>
+      <div style="display:flex;align-items:center;gap:12px;justify-content:space-between;margin:12px 0">
+        <small role="status" id="lectureStatus"></small>
+        <button class="btn btn-outline" id="refreshLectures" onclick="loadLectures()">Refresh</button>
+      </div>
       <div id="mediaGrid" class="grid-3"></div>
     </section>
 
@@ -709,6 +713,7 @@
       document.getElementById("view-" + v).classList.add("active");
       document.querySelectorAll(".nav-item").forEach(b => b.classList.toggle("active", b.dataset.view === v));
       if (v === "lab3d") lab.open();
+      if (v === "years" && !state.loading) loadLectures();
       if (v === "offline") renderOfflineList();
       if (v === "tests") loadQuizHistory();
     }
@@ -762,30 +767,103 @@
       renderSubjectPills(); renderMediaList(); renderPracticals(); populateQuizSubjects(); loadNotifications();
     }
 
-    async function loadLectures() {
-      const grid = document.getElementById("mediaGrid");
-      state.mediaError = false;
-      state.loading = true;
-      renderMediaList();
-      const items = new Map();
-      try {
-        for (let offset=0;;offset+=500) {
-          const page=await fetch(API+"/api/media?limit=500&offset="+offset).then(jsonOK);
-          const before=items.size;
-          page.forEach(m=>items.set(m.id,m));
-          if (page.length<500 || before===items.size) break;
+    let lectureRequest, retryAfter = 0;
+    const lectureStatus = document.getElementById("lectureStatus");
+    const refreshLectures = document.getElementById("refreshLectures");
+    const compareText = new Intl.Collator("en", {numeric:true, sensitivity:"base"});
+    function sequence(a,b) {
+      return compareText.compare(a.subject,b.subject) || compareText.compare(a.chapter,b.chapter)
+        || compareText.compare(a.title,b.title) || a.id-b.id;
+    }
+    async function lecturePage(year, after, signal) {
+      const url = API+"/api/media?year="+year+"&limit=200&after_id="+after;
+      for (let attempt=0; attempt<3; attempt++) {
+        const controller = new AbortController();
+        const cancel = () => controller.abort();
+        signal.addEventListener("abort", cancel, {once:true});
+        const timer = setTimeout(cancel, 15000);
+        let error = "Connection failed", delay = 2000 * (attempt+1);
+        try {
+          const response = await fetch(url,{signal:controller.signal,cache:"no-store"});
+          if (response.ok) {
+            const page = await response.json();
+            if (!Array.isArray(page)) throw new Error("Invalid lecture data");
+            return page;
+          }
+          error = response.status === 429 ? "Server busy (429)" : "Lecture API error "+response.status;
+          if (![429,502,503,504].includes(response.status)) throw new Error(error);
+          const raw=response.headers.get("Retry-After");
+          if (raw) delay=Math.max(delay,(/^\d+$/.test(raw)?Number(raw)*1000:Date.parse(raw)-Date.now()) || 0);
+          if (response.status===429) retryAfter=Date.now()+delay;
+        } catch (err) {
+          if (signal.aborted || err.name==="Error") throw err;
+          if (err.name==="AbortError") error="Lecture request timed out";
+          if (err.name==="SyntaxError") error="Invalid API response";
+        } finally {
+          clearTimeout(timer);
+          signal.removeEventListener("abort",cancel);
         }
-        state.media=[...items.values()];
-      } catch (_) {state.mediaError=true;}
-      state.loading=false;
+        if (attempt===2 || delay>30000) throw new Error(error+" · Retry in "+Math.ceil(delay/1000)+"s");
+        lectureStatus.textContent=error+" · Retrying in "+Math.ceil(delay/1000)+"s";
+        await new Promise(resolve=>setTimeout(resolve,delay));
+        if (signal.aborted) throw new Error("Cancelled");
+      }
+    }
+    async function loadLectures() {
+      const year=state.currentYear, key="beta.catalog.v2."+year;
+      lectureRequest?.abort();
+      lectureRequest=new AbortController();
+      const signal=lectureRequest.signal;
+      const rows=new Map();
+      state.media=state.media.filter(m=>m.year===year);
+      try {
+        const saved=JSON.parse(localStorage.getItem(key));
+        if (!state.media.length && Array.isArray(saved)) state.media=saved;
+      } catch (_) {}
+      state.loading=true;
+      state.mediaError=false;
+      refreshLectures.disabled=true;
+      lectureStatus.textContent=state.media.length?"Showing saved list · Refreshing…":"Loading lectures…";
       renderMediaList();
+      try {
+        if (retryAfter>Date.now()) throw new Error("Server busy (429) · Retry in "+Math.ceil((retryAfter-Date.now())/1000)+"s");
+        let after=0;
+        while (true) {
+          const page=await lecturePage(year,after,signal);
+          if (signal.aborted) return;
+          for (const row of page) {
+            if (row.year===year && Number.isSafeInteger(row.id)) rows.set(row.id,row);
+          }
+          if (page.length<200) break;
+          const next=Math.max(...page.map(m=>m.id));
+          if (!(next>after)) throw new Error("Catalog changed · Refresh");
+          after=next;
+          if (!state.media.length) {state.media=[...rows.values()].sort(sequence); renderMediaList();}
+          lectureStatus.textContent="Loading more · "+rows.size+" files";
+        }
+        state.media=[...rows.values()].sort(sequence);
+        try {localStorage.setItem(key,JSON.stringify(state.media));} catch (_) {}
+        lectureStatus.textContent=state.media.length+" files · Year "+year;
+      } catch (err) {
+        if (signal.aborted) return;
+        state.mediaError=true;
+        if (!state.media.length) state.media=[...rows.values()].sort(sequence);
+        lectureStatus.textContent=err.message+(state.media.length?" · Showing available files":"");
+      } finally {
+        if (!signal.aborted) {
+          state.loading=false;
+          refreshLectures.disabled=false;
+          refreshLectures.textContent=state.mediaError?"Retry":"Refresh";
+          renderMediaList();
+        }
+      }
     }
 
     // Years & Media
     function selectYearTab(y, el) {
       state.currentYear = y; state.currentSubject = "All";
       document.querySelectorAll("#yearPills .pill").forEach(p => p.classList.remove("active"));
-      el.classList.add("active"); renderSubjectPills(); renderMediaList();
+      el.classList.add("active"); renderSubjectPills(); loadLectures();
     }
     function renderSubjectPills() {
       const yr = state.curriculum[String(state.currentYear)] || {};
@@ -796,16 +874,19 @@
     function renderMediaList() {
       const q = (document.getElementById("yearSearch").value || "").toLowerCase();
       const grid = document.getElementById("mediaGrid");
-      if (state.loading) {grid.textContent="Loading lectures…";return;}
-      if (state.mediaError) {grid.innerHTML='<button class="btn btn-outline" onclick="loadLectures()">Lectures unavailable · Retry</button>';return;}
+      if (!state.media.length && (state.loading || state.mediaError)) {grid.replaceChildren();return;}
       const filtered = state.media.filter(m => m.year === state.currentYear && (state.currentSubject === "All" || m.subject === state.currentSubject) && (!q || (m.title + m.chapter + m.subject).toLowerCase().includes(q)));
+      if (!filtered.length && (q || state.currentSubject!=="All")) {
+        grid.textContent="No matching lectures. Try another subject or search.";
+        return;
+      }
       if (!filtered.length) {
         document.getElementById("mediaGrid").innerHTML = `<div class="card" style="grid-column:1/-1;"><h3>No lectures indexed yet</h3><p>Use /upload or /manualindex in the bot to add lectures in sequence.</p></div>`;
         return;
       }
       const groups = {};
       filtered.forEach(it => {
-        const key = `${esc(it.subject)} — ${esc(it.chapter)}`;
+        const key = it.subject+" — "+it.chapter;
         if (!groups[key]) groups[key] = [];
         groups[key].push(it);
       });
@@ -1027,7 +1108,7 @@
 
     if (!nativeApp && "serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});
     applyTheme(localStorage.getItem("beta_theme") || "dark");
-    renderPracticals(); populateQuizSubjects(); renderSubjectPills(); loadLectures(); loadAllData();
+    renderPracticals(); populateQuizSubjects(); renderSubjectPills(); loadAllData();
     if (!sessionStorage.getItem("beta_popup_seen")) setTimeout(openPopup, 500);
   </script>
 </body>

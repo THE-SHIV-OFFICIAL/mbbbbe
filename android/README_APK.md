@@ -1,6 +1,6 @@
-# BETA Android 2.3.0
+# BETA Android 2.4.0
 
-The website serves the signed preview at `/download/android.apk`. The preview is for testing. It is signed with a temporary key. Production distribution requires your own stable signing key. An existing install signed with another key cannot be upgraded in place.
+The website serves the signed preview at `/download/android.apk`. The preview is for testing. It installs alongside the 2.3 preview with independent storage. It is signed with a temporary key. Production distribution requires your own stable signing key. An existing install signed with another key cannot be upgraded in place.
 
 Run `python prepare_assets.py` from the project root before opening this directory in Android Studio. It verifies the split APK and restores six GLBs. Gradle uses the shared web app in `../app`. The APK serves assets locally over a WebView origin and contacts the API configured in `app/index.html` for lectures, profiles and saved quiz history. Do not set APP_URL to an external domain.
 

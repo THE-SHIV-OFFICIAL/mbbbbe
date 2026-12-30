@@ -276,7 +276,7 @@ async def cmd_manualindex(_, message: Message):
             f"• Job ID: `{d['job_id']}`\n"
             f"• Channel: `{channel_id}`\n"
             f"• Range: `{start_id}` → `{'latest' if end_id == 0 else end_id}`\n"
-            f"Userbot will scan videos, PDFs & photos and send the full report to your Logger Group."
+            f"Live progress will appear in owner DM and the configured logger when the worker starts."
         )
     else:
         await message.reply_text(f"Failed to queue job: {r.status_code} {r.text}")

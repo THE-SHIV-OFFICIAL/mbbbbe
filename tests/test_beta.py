@@ -42,6 +42,10 @@ def test_api(monkeypatch):
                 assert c.post("/api/index",json=item).json()["status"] == "indexed_and_notified"
                 assert c.post("/api/index",json=item).json()["status"] == "duplicate_skipped"
             assert c.get("/api/media?subject=Sample&limit=1&offset=1").json()[0]["title"] == "Lec 2"
+            url = "/api/media?year=1&subject=Sample&limit=2&after_id="
+            first = c.get(url+"0").json()
+            second = c.get(url+str(first[-1]["id"])).json()
+            assert len(first)==2 and len(second)==1 and first[-1]["id"] < second[0]["id"]
             assert c.get("/api/quiz/questions?year=1&difficulty=all").json()
             assert c.get("/download/android.apk",headers={"Range":"bytes=0-3"}).content == bytes.fromhex("504b0304")
     finally:
@@ -61,3 +65,30 @@ def test_retry():
 
 def test_parser():
     assert parse_metadata("Year 2 Pharmacology\nChapter: ANS","part_3.pdf")[:3] == (2,"Pharmacology","ANS")
+
+
+def test_live_progress():
+    from bot.progress import Progress
+    import json
+    async def run():
+        messages = []
+        def telegram(req):
+            messages.append((req.url.path.split("/")[-1], json.loads(req.content)))
+            return httpx.Response(200, json={"ok": True, "result": {"message_id": 101}})
+        progress = Progress(dict(id=7, channel_id="-100001", start_msg_id=1), "mock", [22, 22, ""])
+        async with httpx.AsyncClient(transport=httpx.MockTransport(telegram)) as client:
+            await progress.publish(client)
+            for i, media in enumerate(["video", "pdf", "photo"]):
+                progress.record(10-i, {"status":"indexed_and_notified", "media_type":media})
+            progress.start -= 30
+            await progress.publish(client)
+            report = messages[-1][1]["text"]
+            assert all(word in report for word in ("30%", "Videos 1", "PDFs 1", "Photos 1", "IST", "Finish", "Remaining"))
+            progress.record(7, {"status":"duplicate_skipped"})
+            progress.record(6, None)
+            progress.status = "Completed"
+            await progress.publish(client)
+            assert [m[0] for m in messages] == ["sendMessage","editMessageText","editMessageText"]
+            assert messages[-1][1]["message_id"] == 101
+            assert "100%" in progress.text() and "Duplicates 1 · Skipped 1" in progress.text()
+    asyncio.run(run())

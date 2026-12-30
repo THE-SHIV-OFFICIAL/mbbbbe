@@ -19,6 +19,8 @@ from bot.config import (
     API_BASE_URL, API_SECRET_KEY, AUTO_INDEX_ENABLED
 )
 from bot.transport import request
+from bot.progress import Progress
+from bot.config import OWNER_ID, BOT_TOKEN
 from bot.config import INTERNAL_API_URL
 from bot.parser import parse_metadata
 
@@ -208,56 +210,45 @@ async def run_manual_index_job(job: dict):
     chat_id = int(cid_raw) if cid_raw.lstrip("-").isdigit() else cid_raw
     start_id = int(job.get("start_msg_id") or 0)
     end_id = int(job.get("end_msg_id") or 0)
-    indexed = skipped = 0
-    counts = {"video": 0, "pdf": 0, "photo": 0}
-
-    try:
-        await ensure_peer_cached(chat_id)
-        async for msg in userbot.get_chat_history(chat_id):
-            if end_id and msg.id > end_id:
-                continue
-            if msg.id < start_id:
-                break
-            if msg.video or msg.document or msg.photo:
-                res = await push_to_api(msg, notify=False)
-                if res.get("status") == "error":
-                    raise RuntimeError(f"Index API HTTP {res.get('code')} at message {msg.id}")
-                st = str(res.get("status", ""))
-                if "indexed" in st:
-                    indexed += 1
-                    counts[res["media_type"]] += 1
-                else:
-                    skipped += 1
-        final_status = "done"
-    except Exception as exc:
-        final_status = f"failed: {exc}"
-
-    async with httpx.AsyncClient(timeout=10.0) as client:
-        finished = await request(client, "POST",
-            f"{INTERNAL_API_URL}/api/index-jobs/{job['id']}/finish",
-            headers={"X-API-Key": API_SECRET_KEY},
-            params={"indexed": indexed, "skipped": skipped, "status": "done" if final_status == "done" else "failed"},
-        )
-        finished.raise_for_status()
-
-    bot_token = os.getenv("BOT_TOKEN", "").strip()
-    log_gid = os.getenv("LOGGER_GROUP_ID", "").strip()
-    if bot_token and log_gid:
-        report = (
-            f"<b>MANUAL INDEX REPORT (Job #{job['id']})</b>\n"
-            f"<b>Channel:</b> <code>{cid_raw}</code>\n"
-            f"<b>Status:</b> {final_status}\n"
-            f"<b>Indexed:</b> {indexed} (Video: {counts['video']}, PDF: {counts['pdf']}, Photo: {counts['photo']})\n"
-            f"<b>Skipped/Duplicates:</b> {skipped}"
-        )
+    progress = Progress(job, BOT_TOKEN, [OWNER_ID, os.getenv("LOGGER_GROUP_ID", "").strip()])
+    async with httpx.AsyncClient(timeout=8) as client:
+        await progress.publish(client)
+        ticker = asyncio.create_task(progress.live(client))
         try:
-            async with httpx.AsyncClient(timeout=8.0) as client:
-                await client.post(
-                    f"https://api.telegram.org/bot{bot_token}/sendMessage",
-                    json={"chat_id": log_gid, "text": report, "parse_mode": "HTML"},
-                )
-        except Exception:
-            pass
+            await ensure_peer_cached(chat_id)
+            async for msg in userbot.get_chat_history(chat_id, offset_id=end_id + 1 if end_id and end_id < 2147483647 else 0):
+                if end_id and msg.id > end_id:
+                    continue
+                if msg.id < start_id:
+                    break
+                result = None
+                if msg.video or msg.document or msg.photo:
+                    result = await push_to_api(msg, notify=False)
+                    if result.get("status") == "error":
+                        raise RuntimeError(f"API HTTP {result.get('code')} at message {msg.id}")
+                progress.record(msg.id, result)
+            progress.status = "Completed"
+        except Exception as exc:
+            reason = str(exc) if type(exc) is RuntimeError and str(exc).startswith("API HTTP") else type(exc).__name__
+            progress.status = f"Failed · {reason}"
+            print(f"[INDEX {job['id']}] {reason}", flush=True)
+        finally:
+            ticker.cancel()
+            await asyncio.gather(ticker, return_exceptions=True)
+
+        try:
+            finished = await request(client, "POST",
+                f"{INTERNAL_API_URL}/api/index-jobs/{job['id']}/finish",
+                headers={"X-API-Key": API_SECRET_KEY},
+                params={"indexed": sum(progress.counts.values()),
+                        "skipped": progress.skipped + progress.duplicates,
+                        "status": "done" if progress.status == "Completed" else "failed"})
+            finished.raise_for_status()
+        except httpx.HTTPError:
+            progress.status = "Result not saved · API unavailable"
+            raise
+        finally:
+            await progress.finish(client)
 
 
 async def poll_manual_jobs():

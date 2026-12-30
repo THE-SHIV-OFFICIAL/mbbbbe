@@ -29,7 +29,7 @@ APP_DIR = ROOT_DIR / "app"
 app = FastAPI(
     title="BETA MBBS Study API",
     description="Backend API for BETA MBBS Study App, Auto-Index Bot, /upload & /broadcast, Online MCQ Tests, Practicals & 3D Lab.",
-    version="2.3.0",
+    version="2.4.0",
 )
 
 app.mount("/static/assets", StaticFiles(directory=APP_DIR / "assets"), name="assets")
@@ -40,6 +40,7 @@ app.add_middleware(
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
+    expose_headers=["Retry-After"],
 )
 
 
@@ -184,6 +185,7 @@ def list_media(
     chapter: Optional[str] = None,
     media_type: Optional[str] = None,
     q: Optional[str] = None,
+    after_id: Optional[int] = Query(None, ge=0),
     offset: int = Query(0, ge=0),
     limit: int = Query(100, ge=1, le=500),
     db: Session = Depends(get_db),
@@ -202,9 +204,18 @@ def list_media(
         query = query.filter(or_(MediaItem.title.ilike(p), MediaItem.subject.ilike(p), MediaItem.chapter.ilike(p), MediaItem.description.ilike(p)))
     def _nat_key(s):
         return [int(t) if t.isdigit() else t.lower() for t in re.split(r'(\d+)', str(s or ''))]
-    items = query.all()
-    items.sort(key=lambda i: (i.year, _nat_key(i.subject), _nat_key(i.chapter), _nat_key(i.title), i.tg_message_id or 0, i.id))
-    items = items[offset:offset + limit]
+    if after_id is not None:
+        # The year view merges these bounded pages and sorts the complete list.
+        items = query.filter(MediaItem.id > after_id).order_by(MediaItem.id).limit(limit).all()
+    else:
+        # Keep the existing ordered pagination contract for older app versions.
+        keys = query.with_entities(MediaItem.id, MediaItem.year, MediaItem.subject,
+                                   MediaItem.chapter, MediaItem.title, MediaItem.tg_message_id).all()
+        keys.sort(key=lambda i: (i.year, _nat_key(i.subject), _nat_key(i.chapter),
+                                 _nat_key(i.title), i.tg_message_id or 0, i.id))
+        ids = [i.id for i in keys[offset:offset + limit]]
+        page = {i.id: i for i in query.filter(MediaItem.id.in_(ids)).all()}
+        items = [page[i] for i in ids if i in page]
     return [
         {
             "id": i.id, "title": i.title, "description": i.description, "media_type": i.media_type,
@@ -450,8 +461,8 @@ def get_app_version():
     """Remote APK & Web App version manifest for auto-update checks."""
     return {
         "app_name": os.getenv("APP_NAME", "BETA"),
-        "version_code": int(os.getenv("APP_VERSION_CODE", "2")),
-        "version_name": os.getenv("APP_VERSION_NAME", "2.3.0"),
+        "version_code": int(os.getenv("APP_VERSION_CODE", "3")),
+        "version_name": os.getenv("APP_VERSION_NAME", "2.4.0"),
         "force_update": os.getenv("APP_FORCE_UPDATE", "false").lower() == "true",
         "apk_url": "/download/android.apk",
         "release_notes": os.getenv("APP_RELEASE_NOTES", "Latest lectures, MCQ tests, Enhance Video & UI updates are live!"),
