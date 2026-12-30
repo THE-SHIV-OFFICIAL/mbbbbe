@@ -103,16 +103,20 @@ async def restore_mongo():
 async def embedded_indexer():
     # Pyrogram and the HTTP streams must share an event loop and session.
     from bot.userbot import userbot, warm_dialogs, poll_manual_jobs
+    from bot.session_guard import single_session, INVALID_SESSION, SESSION_HELP
     while True:
         try:
-            await userbot.start()
-            try:
-                await warm_dialogs()
-                app.state.telegram = userbot
-                await poll_manual_jobs()
-            finally:
-                app.state.telegram = None
-                await userbot.stop()
+            async with single_session(), userbot:
+                try:
+                    await warm_dialogs()
+                    app.state.telegram = userbot
+                    await poll_manual_jobs()
+                finally:
+                    app.state.telegram = None
+        except INVALID_SESSION:
+            app.state.session_invalid = True
+            logging.error(SESSION_HELP)
+            return
         except Exception as error:
             logging.error("Telegram unavailable (%s), retrying", type(error).__name__)
             await asyncio.sleep(max(60, getattr(error, "value", 0) or 0)
@@ -166,6 +170,8 @@ class IndexPayload(BaseModel):
     tg_message_id: Optional[int] = None
     tg_file_id: str = ""
     source: str = "telegram_userbot"
+    relay_channel: Optional[str] = Field(None, pattern=r"^-100[0-9]{5,16}$")
+    relay_post: Optional[int] = Field(None, gt=0)
 
 
 class ProfilePayload(BaseModel):
@@ -340,7 +346,7 @@ def auto_index_media(payload: IndexPayload, db: Session = Depends(get_db)):
         if existing:
             return {"mongo": saved, "status": "duplicate_skipped", "id": existing.id, "title": existing.title}
 
-    record = MediaItem(**payload.model_dump())
+    record = MediaItem(**payload.model_dump(exclude={"relay_channel", "relay_post"}))
     db.add(record)
     # Notify all app users when new notes/lectures are uploaded!
     label = "PDF Notes" if payload.media_type == "pdf" else ("Video Lecture" if payload.media_type == "video" else "Diagram")
@@ -565,6 +571,8 @@ class IndexJobPayload(BaseModel):
 
 @app.post("/api/index-jobs", dependencies=[Depends(verify_api_key)])
 def create_index_job(payload: IndexJobPayload, db: Session = Depends(get_db)):
+    if getattr(app.state, "session_invalid", False):
+        raise HTTPException(409, "Telegram session invalid. Replace SESSION_STRING in Railway and redeploy.")
     if not re.fullmatch(r"-?\d{1,18}|@?[a-zA-Z][a-zA-Z0-9_]{3,31}", payload.channel_id):
         raise HTTPException(422, "Invalid channel ID or username")
     if payload.end_msg_id and payload.start_msg_id > payload.end_msg_id:

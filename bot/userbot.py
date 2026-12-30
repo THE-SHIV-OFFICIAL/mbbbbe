@@ -21,6 +21,8 @@ from bot.config import (
 from bot.transport import request
 from bot.progress import Progress
 from bot.peers import cache_dialogs
+from bot.transfer import ChannelRelay, TransferError
+from bot.session_guard import INVALID_SESSION, SESSION_HELP, single_session
 from bot.config import OWNER_ID, BOT_TOKEN
 from bot.config import INTERNAL_API_URL
 from bot.parser import parse_metadata
@@ -39,6 +41,9 @@ userbot = Client(
     in_memory=True,
 )
 
+
+
+relay = ChannelRelay(userbot)
 
 
 async def send_index_logger(payload: dict, api_result: dict):
@@ -98,6 +103,9 @@ async def push_to_api(message: Message, notify=True) -> dict:
     else:
         return {"status": "skipped_unsupported"}
 
+    copied = await relay.copy(message)
+    if isinstance(copied, str):
+        return {"status": copied}
     caption = message.caption or ""
     year, subject, chapter, title = parse_metadata(caption, filename=filename)
 
@@ -121,6 +129,9 @@ async def push_to_api(message: Message, notify=True) -> dict:
         "tg_file_id": file_id,
         "source": "telegram_userbot",
     }
+    if copied:
+        payload["relay_channel"] = str(copied["destination"])
+        payload["relay_post"] = copied["post"]
 
     async with httpx.AsyncClient(timeout=15.0) as client:
         resp = await request(client, "POST",
@@ -131,11 +142,17 @@ async def push_to_api(message: Message, notify=True) -> dict:
         res = resp.json() if resp.status_code < 400 else {"status": "error", "code": resp.status_code, "body": resp.text}
         if notify:
             await send_index_logger(payload, res)
+        res["copied"] = bool(copied and copied["new"])
         res["media_type"] = media_type
         return res
 
 
-@userbot.on_message(filters.chat(TARGET_CHANNEL) & (filters.video | filters.document | filters.photo))
+sources = [TARGET_CHANNEL]
+if os.getenv("ARCHIVE_CHANNEL"):
+    sources = [int(v.strip()) for v in os.getenv("STREAM_CHANNEL_IDS", "").split(",")
+               if v.strip().lstrip("-").isdigit()]
+
+@userbot.on_message(filters.chat(sources) & (filters.video | filters.document | filters.photo))
 async def on_new_channel_post(_, message: Message):
     if not AUTO_INDEX_ENABLED:
         return
@@ -145,7 +162,7 @@ async def on_new_channel_post(_, message: Message):
 
 async def backfill(limit: int = 200):
     """Manually backfill latest `limit` messages from SOURCE_CHANNEL_ID."""
-    async with userbot:
+    async with single_session(), userbot:
         count = 0
         async for msg in userbot.get_chat_history(TARGET_CHANNEL, limit=limit):
             if msg.video or msg.document or msg.photo:
@@ -197,6 +214,8 @@ async def ensure_peer_cached(chat_id):
     try:
         await userbot.get_chat(chat_id)
         return
+    except INVALID_SESSION:
+        raise
     except Exception:
         pass
     try:
@@ -211,6 +230,7 @@ async def run_manual_index_job(job: dict):
     chat_id = int(cid_raw) if cid_raw.lstrip("-").isdigit() else cid_raw
     start_id = int(job.get("start_msg_id") or 0)
     end_id = int(job.get("end_msg_id") or 0)
+    invalid = None
     progress = Progress(job, BOT_TOKEN, [OWNER_ID, os.getenv("LOGGER_GROUP_ID", "").strip()])
     async with httpx.AsyncClient(timeout=8) as client:
         await progress.publish(client)
@@ -231,6 +251,11 @@ async def run_manual_index_job(job: dict):
             progress.status = "Completed"
         except Exception as exc:
             reason = str(exc) if type(exc) is RuntimeError and str(exc).startswith("API HTTP") else type(exc).__name__
+            if isinstance(exc, INVALID_SESSION):
+                invalid = exc
+                reason = SESSION_HELP
+            elif isinstance(exc, TransferError):
+                reason = str(exc)
             progress.status = f"Failed · {reason}"
             print(f"[INDEX {job['id']}] {reason}", flush=True)
         finally:
@@ -250,6 +275,8 @@ async def run_manual_index_job(job: dict):
             raise
         finally:
             await progress.finish(client)
+        if invalid:
+            raise invalid
 
 
 async def poll_manual_jobs():
@@ -329,6 +356,8 @@ async def poll_jobs():
                 jobs = r.json()
             for job in jobs:
                 await run_manual_index_job(job)
+        except INVALID_SESSION:
+            raise
         except Exception as exc:
             print(f"[INDEX POLL] {exc}", flush=True)
         await asyncio.sleep(15)
@@ -339,18 +368,17 @@ async def warm_dialogs():
     try:
         count = await cache_dialogs(userbot)
         print(f"[USERBOT] Dialog cache warmed ({count} chats).", flush=True)
+    except INVALID_SESSION:
+        raise
     except Exception as exc:
         print(f"[USERBOT WARN] Dialog warmup failed: {exc}", flush=True)
     print(f"BETA Userbot running: Auto-Index + Manual Index Poller -> {API_BASE_URL}", flush=True)
 
 
 async def run_all():
-    await userbot.start()
-    await warm_dialogs()
-    asyncio.create_task(poll_manual_jobs())
-    from pyrogram import idle
-    await idle()
-    await userbot.stop()
+    async with single_session(), userbot:
+        await warm_dialogs()
+        await poll_manual_jobs()
 
 
 if __name__ == "__main__":

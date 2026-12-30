@@ -55,7 +55,18 @@ def key(doc):
 def save_index(doc):
     if not configured() or not doc.get("tg_channel_id") or not doc.get("tg_message_id"):
         return None
-    table = database().media_items
+    db = database()
+    table = db.media_items
+    if doc.get("relay_channel") or doc.get("relay_post"):
+        if not doc.get("relay_channel") or not doc.get("relay_post"):
+            raise ValueError("Incomplete transfer")
+        transfer = db.channel_transfers.find_one({
+            "_id": f"{doc['tg_channel_id']}:{doc['tg_message_id']}:{doc['relay_channel']}",
+            "state": "copied", "destination_post": doc["relay_post"]})
+        if not transfer:
+            raise ValueError("Transfer not confirmed")
+    else:
+        doc = {k:v for k,v in doc.items() if k not in ("relay_channel","relay_post")}
     # A repeated scan repairs an old metadata-only row, but never resets a live upload.
     table.update_one(key(doc), {"$set": {**doc, "indexed_at": now()},
                                 "$setOnInsert": {"archive": "queued", "due": now(), "tries": 0}},
@@ -76,7 +87,7 @@ def restore_catalog(factory, schema, model):
             if (row.get("tg_channel_id"), row["tg_message_id"]) in known:
                 continue
             try:
-                data = schema.model_validate(row).model_dump()
+                data = schema.model_validate(row).model_dump(exclude={"relay_channel", "relay_post"})
             except ValueError:
                 log.warning("Invalid catalog row skipped")
                 continue
@@ -98,10 +109,13 @@ def claim(source):
 async def copy_one(client, doc):
     db = await asyncio.to_thread(database)
     channel, kind = doc["tg_channel_id"], doc["media_type"]
-    message = await client.get_messages(int(channel), doc["tg_message_id"])
+    target = doc.get("relay_channel") or channel
+    message = await client.get_messages(int(target), doc.get("relay_post") or doc["tg_message_id"])
     owner = doc["source"] == "bot_upload" and channel == os.getenv("OWNER_ID") and channel.isdigit()
-    if owner:
-        if not message or message.empty or not message.chat or str(message.chat.id) != channel:
+    if target != channel and channel not in {v.strip() for v in os.getenv("STREAM_CHANNEL_IDS", "").split(",")}:
+        raise HTTPException(403)
+    if owner or target != channel:
+        if not message or message.empty or not message.chat or str(message.chat.id) != target:
             raise HTTPException(404)
         if message.has_protected_content or message.chat.has_protected_content:
             raise HTTPException(403)
@@ -115,7 +129,7 @@ async def copy_one(client, doc):
         mime = "application/pdf"
     if mime not in ALLOWED[kind]:
         raise HTTPException(415)
-    scope = "owner" if owner else ("public" if message.chat.username else "private")
+    scope = "owner" if owner else ("public" if target == channel and message.chat.username else "private")
     guard = {"_id": doc["_id"], "lease": doc["lease"]}
     bucket = GridFSBucket(db, bucket_name="media", chunk_size_bytes=CHUNK)
     upload = bucket.open_upload_stream(str(doc["_id"])+"."+ALLOWED[kind][mime],

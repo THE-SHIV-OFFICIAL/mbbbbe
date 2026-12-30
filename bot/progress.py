@@ -26,7 +26,7 @@ class Progress:
         self.top = self.last = None
         self.scanned = self.skipped = self.duplicates = 0
         self.counts = dict(video=0, pdf=0, photo=0)
-        self.catalog = 0
+        self.catalog = self.copied = 0
         self.status = "Scanning"
 
     def record(self, message_id, result):
@@ -34,6 +34,8 @@ class Progress:
             self.top = message_id
         self.last = message_id
         self.scanned += 1
+        if result and result.get("copied"):
+            self.copied += 1
         if result and result.get("mongo"):
             self.catalog += 1
         if result is None:
@@ -70,6 +72,7 @@ class Progress:
             f"{bar} {pct}% · ID range estimate\n"
             f"Scanned {self.scanned} posts · New files {sum(c.values())}\n\n"
             f"🎬 Videos {c['video']}   📄 PDFs {c['pdf']}   🖼 Photos {c['photo']}\n"
+            f"New channel copies {self.copied}\n"
             f"Duplicates {self.duplicates} · Skipped {self.skipped}\n\n"
             + (f"MongoDB entries {self.catalog} · /archive for file copies\n" if self.catalog else "")
             + f"Started {self.started:%I:%M:%S %p} IST\n"

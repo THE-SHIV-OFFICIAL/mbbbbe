@@ -96,3 +96,11 @@ Use `python start.py` with one web worker, RUN_BOTS_IN_WEB=true, API_ID, API_HAS
 Check `/api/health` for `telegram_stream_ready`. The API serves indexed Telegram attachments at `/api/stream/{item_id}` with GET, HEAD and single byte ranges. Existing indexed rows retain their Telegram references. Set PUBLIC_APP_URL to the external HTTPS origin for a custom domain. Browser playback depends on the container and codec. H.264/AAC MP4 is a useful export format. No transcoding is performed.
 
 Only index content you have permission to share. Public indexed channel posts are available to site visitors. Private channels are excluded unless their numeric IDs are explicitly listed in STREAM_CHANNEL_IDS (comma-separated). Adding a private channel makes its indexed attachments public to all site visitors. Protected posts and direct messages are excluded. The demo rows are sample files, not medical lessons.
+
+### Copy approved posts before indexing
+
+Set ARCHIVE_CHANNEL privately on Railway to the destination channel ID, @username, or invite link. The userbot account must be a member with permission to post. Set STREAM_CHANNEL_IDS to the approved numeric source IDs. A private invite is resolved without joining automatically. Protected posts and the destination itself are skipped.
+
+For new posts and /manualindex scans, BETA sends a silent copy first. It stores the receipt in MBBS.channel_transfers, uses the original post as the unique catalog key, and reads the copy for GridFS. If the API call fails, rescan to reuse the receipt. A pending receipt after an uncertain send stops the scan for review to avoid duplicates. An already archived file keeps its existing GridFS copy.
+
+Use one dedicated Telegram login for this userbot. Set SESSION_STRING only in private deployment variables. If Telegram invalidates the login, generate a new one locally and replace the variable. A MongoDB lease coordinates BETA workers sharing this database. Other apps must use separate sessions. The existing archive can still serve saved files when the Telegram login expires.
