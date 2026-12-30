@@ -27,6 +27,7 @@ userbot = Client(
     api_id=API_ID,
     api_hash=API_HASH,
     session_string=SESSION_STRING,
+    in_memory=True,
 )
 
 
@@ -175,7 +176,20 @@ async def cmd_join_chat(_, message: Message):
     except Exception as exc:
         await message.reply_text(f"Failed to join `{target}`: `{exc}`")
 
-
+async def ensure_peer_cached(chat_id):
+    """Warm Pyrogram peer cache via get_dialogs() so numeric -100... IDs don't fail with Peer id invalid."""
+    try:
+        await userbot.get_chat(chat_id)
+        return
+    except Exception:
+        pass
+    try:
+        async for _ in userbot.get_dialogs(limit=500):
+            pass
+    except Exception:
+        pass
+    await userbot.get_chat(chat_id)
+    
 async def run_manual_index_job(job: dict):
     """Walks channel history from start_msg_id (0=oldest) to latest and logs final summary."""
     cid_raw = str(job["channel_id"])
@@ -185,7 +199,8 @@ async def run_manual_index_job(job: dict):
     indexed = skipped = 0
     counts = {"video": 0, "pdf": 0, "photo": 0}
 
-    try:
+     try:
+        await ensure_peer_cached(chat_id)   
         async for msg in userbot.get_chat_history(chat_id):
             if end_id and msg.id > end_id:
                 continue
@@ -248,7 +263,15 @@ async def poll_manual_jobs():
 
 async def run_all():
     await userbot.start()
-    print(f"BETA Userbot running: Auto-Index + Manual Index Poller -> {API_BASE_URL}")
+    print("[USERBOT] Warming Telegram dialog cache...", flush=True)
+    try:
+        count = 0
+        async for _ in userbot.get_dialogs(limit=500):
+            count += 1
+        print(f"[USERBOT] Dialog cache warmed ({count} chats).", flush=True)
+    except Exception as exc:
+        print(f"[USERBOT WARN] Dialog warmup failed: {exc}", flush=True)
+    print(f"BETA Userbot running: Auto-Index + Manual Index Poller -> {API_BASE_URL}", flush=True)
     asyncio.create_task(poll_manual_jobs())
     from pyrogram import idle
     await idle()
@@ -260,5 +283,5 @@ if __name__ == "__main__":
         lim = int(sys.argv[2]) if len(sys.argv) > 2 else 200
         asyncio.run(backfill(lim))
     else:
-        print(f"BETA Userbot Auto-Indexer listening on {TARGET_CHANNEL} -> {API_BASE_URL}")
+        print(f"BETA Userbot Auto-Indexer listening on {TARGET_CHANNEL} -> {API_BASE_URL}", flush=True)
         asyncio.run(run_all())
