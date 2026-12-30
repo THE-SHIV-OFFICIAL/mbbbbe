@@ -6,6 +6,7 @@ load_dotenv()
 API_BASE_URL = os.getenv("API_BASE_URL", "https://betastudy.up.railway.app").rstrip("/")
 API_SECRET_KEY = os.getenv("API_SECRET_KEY", "change-this-to-a-long-random-secret")
 
+INTERNAL_API_URL = (os.getenv("INTERNAL_API_URL") or API_BASE_URL).rstrip("/")
 BOT_TOKEN = os.getenv("BOT_TOKEN", "")
 OWNER_ID = int(os.getenv("OWNER_ID", "0") or 0)
 

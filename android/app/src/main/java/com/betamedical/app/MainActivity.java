@@ -17,13 +17,15 @@ import android.webkit.WebViewClient;
 import android.widget.FrameLayout;
 import android.widget.Toast;
 
-import androidx.appcompat.app.AppCompatActivity;
+import android.app.Activity;
+import android.webkit.WebResourceResponse;
+import java.io.IOException;
 
-public class MainActivity extends AppCompatActivity {
+public class MainActivity extends Activity {
 
-    // Replace with your live hosted backend URL, or use "file:///android_asset/index.html" for offline mode.
-    private static final String APP_URL = "https://betastudy.up.railway.app";
-
+    private static final String HOST = "appassets.androidplatform.net";
+    private static final String APP_URL = "https://" + HOST + "/index.html";
+    private WebChromeClient chrome;
     private WebView webView;
     private FrameLayout fullscreenContainer;
     private View customView;
@@ -35,17 +37,17 @@ public class MainActivity extends AppCompatActivity {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_main);
 
-        webView = findViewById(R.id.webView);
-        fullscreenContainer = findViewById(R.id.fullscreenContainer);
+        webView = (WebView) findViewById(R.id.webView);
+        fullscreenContainer = (FrameLayout) findViewById(R.id.fullscreenContainer);
 
         WebSettings settings = webView.getSettings();
         settings.setJavaScriptEnabled(true);
         settings.setDomStorageEnabled(true);
         settings.setDatabaseEnabled(true);
         settings.setMediaPlaybackRequiresUserGesture(false);
-        settings.setAllowFileAccess(true);
-        settings.setAllowContentAccess(true);
-        settings.setMixedContentMode(WebSettings.MIXED_CONTENT_ALWAYS_ALLOW);
+        settings.setAllowFileAccess(false);
+        settings.setAllowContentAccess(false);
+        settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
         settings.setCacheMode(WebSettings.LOAD_DEFAULT);
         settings.setLoadWithOverviewMode(true);
         settings.setUseWideViewPort(true);
@@ -55,18 +57,39 @@ public class MainActivity extends AppCompatActivity {
 
         webView.setWebViewClient(new WebViewClient() {
             @Override
+            public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
+                Uri uri = request.getUrl();
+                if (!HOST.equals(uri.getHost()) || !"https".equals(uri.getScheme())) return null;
+                String path = uri.getPath();
+                if (path == null || path.contains("..") || path.contains("\\")) return null;
+                String file = path.replaceFirst("^/(static/)?", "");
+                String mime = file.endsWith(".js") ? "application/javascript" :
+                    file.endsWith(".html") ? "text/html" : file.endsWith(".json") ? "application/json" :
+                    file.endsWith(".webp") ? "image/webp" : file.endsWith(".png") ? "image/png" :
+                    "model/gltf-binary";
+                try {
+                    return new WebResourceResponse(mime, null, getAssets().open(file));
+                } catch (IOException error) {
+                    return new WebResourceResponse("text/plain","UTF-8",null);
+                }
+            }
+
+            @Override
             public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
                 Uri uri = request.getUrl();
-                String url = uri.toString();
-                if (url.startsWith("https://t.me/") || url.startsWith("tg://") || url.startsWith("mailto:")) {
-                    startActivity(new Intent(Intent.ACTION_VIEW, uri));
-                    return true;
+                if (!request.isForMainFrame() || HOST.equals(uri.getHost())) return false;
+                if ("https".equals(uri.getScheme()) || "tg".equals(uri.getScheme()) ||
+                    "mailto".equals(uri.getScheme())) {
+                    try { startActivity(new Intent(Intent.ACTION_VIEW, uri)); }
+                    catch (android.content.ActivityNotFoundException ignored) {
+                        Toast.makeText(MainActivity.this, "No app available for link", Toast.LENGTH_SHORT).show();
+                    }
                 }
-                return false;
+                return true;
             }
         });
 
-        webView.setWebChromeClient(new WebChromeClient() {
+        webView.setWebChromeClient(chrome = new WebChromeClient() {
             @Override
             public void onShowCustomView(View view, CustomViewCallback callback) {
                 if (customView != null) {
@@ -119,7 +142,7 @@ public class MainActivity extends AppCompatActivity {
     @Override
     public void onBackPressed() {
         if (customView != null) {
-            webView.getWebChromeClient().onHideCustomView();
+            chrome.onHideCustomView();
         } else if (webView.canGoBack()) {
             webView.goBack();
         } else {

@@ -5,7 +5,7 @@ A complete, **free-for-all**, dark-mode **MBBS Study Ecosystem** with:
 - **Split-Screen Lecture Player** (glowing HD video player on top + synchronized PDF/study notes below, quality selector, speed, download, fullscreen)
 - **Complete 1st–4th Year MBBS Menu** with chapter-wise search & filtering
 - **Dedicated Practicals Section** covering every MBBS subject & practical paper
-- **Interactive 3D/4D Lab (Three.js)** with detailed procedural geometry, PBR textures, planar reflections, emissive bloom, ACESFilmic color grading, 1-finger rotate, 2-finger pinch-zoom, internal X-ray reveal, and animated organs
+- **Anatomy atlas** with eight AI-generated orientation illustrations, plus six rotatable Human Reference Atlas models with selectable structures and cross sections. Stomach and microbe have illustration views only. The bone tab pairs a femur illustration with a 3D pelvis. These are learning aids, not diagnostic images.
 - **Student Profile** (Name, Year, Course: MBBS / BDS / BAMS / BHMS / BSc Nursing / Pharmacy / Other)
 - **Telegram Bot + Userbot Auto-Indexer** that listens to a Telegram channel and automatically categorizes & pushes videos, photos, and PDF notes into the API chapter-wise
 - **Production Pipeline** (`pipeline/`) integrating **FFmpeg**, **Whisper**, **Earshot**, **Remotion**, **Openverse**, **MotionMaxxing**, and **Shotcraft** presets
@@ -16,6 +16,7 @@ A complete, **free-for-all**, dark-mode **MBBS Study Ecosystem** with:
 
 ```bash
 pip install -r requirements.txt
+python prepare_assets.py
 cp .env.example .env
 # Start API + BETA Web App
 uvicorn api.main:app --host 0.0.0.0 --port 8000 --reload
@@ -62,16 +63,16 @@ git push heroku main
 2. Add your source channel ID to `SOURCE_CHANNEL_ID` (e.g., `-1001234567890`).
 3. Start the bot (`python -m bot.bot`) and userbot (`python -m bot.userbot`).
 4. Any video, PDF, or photo posted in the source channel is automatically parsed for **Year / Subject / Chapter** and indexed into `POST /api/index`.
-5. Use `/index 500` in the bot (Owner only) to backfill the latest 500 messages from the channel.
+5. Set OWNER_ID. Use `/manualindex -1001234567890 0` for the whole channel or add start and end IDs. The userbot account needs access to the channel. Indexed Telegram post URLs open in Telegram. Use direct media URLs for in-page playback.
+6. In unified mode the workers call localhost. For separate services set RUN_BOTS_IN_WEB=false, share a strong API_SECRET_KEY and set INTERNAL_API_URL to the reachable API origin. Use a persistent database or mount /app/data before relying on history across deployments. Run a single index worker.
 
 ---
 
-## Building the Android APK
-1. Open `android/` in **Android Studio**.
-2. Set `APP_URL` in `android/app/src/main/java/com/betamedical/app/MainActivity.java` to your deployed domain (or leave bundled `file:///android_asset/index.html` for offline-first 3D lab).
-3. Run **Build -> Build Bundle(s) / APK(s) -> Build APK(s)**, or push to GitHub to run `.github/workflows/build-apk.yml`.
+## Android and anatomy assets
 
----
+See [Android build and preview signing](android/README_APK.md). Start with `python start.py`. The home page download button serves the bundled preview. Run `python -m pytest tests` after installing pytest and restoring assets.
+
+The models are Human Reference Atlas v1.2, HuBMAP, CC BY 4.0. The viewer changes display colors and clipping. See [asset paths, DOIs and checksums](app/assets/models.json) and [credits](ATLAS.md). Three.js r128 is vendored with its MIT license.
 
 ## Support & Owner
 - Support Channel: [t.me/betabot_hub](https://t.me/betabot_hub)

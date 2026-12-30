@@ -1,4 +1,6 @@
 import os
+from fastapi.staticfiles import StaticFiles
+from sqlalchemy.exc import IntegrityError
 import random
 import re
 from pathlib import Path
@@ -27,8 +29,10 @@ APP_DIR = ROOT_DIR / "app"
 app = FastAPI(
     title="BETA MBBS Study API",
     description="Backend API for BETA MBBS Study App, Auto-Index Bot, /upload & /broadcast, Online MCQ Tests, Practicals & 3D Lab.",
-    version="2.2.0",
+    version="2.3.0",
 )
+
+app.mount("/static/assets", StaticFiles(directory=APP_DIR / "assets"), name="assets")
 
 app.add_middleware(
     CORSMiddleware,
@@ -130,7 +134,9 @@ class QuizSubmitPayload(BaseModel):
 
 
 def verify_api_key(x_api_key: Optional[str] = Header(default=None)):
-    if API_SECRET_KEY and x_api_key != API_SECRET_KEY:
+    if not API_SECRET_KEY or API_SECRET_KEY == "change-this-to-a-long-random-secret":
+        raise HTTPException(503, "Configure API_SECRET_KEY")
+    if x_api_key != API_SECRET_KEY:
         raise HTTPException(status_code=401, detail="Invalid or missing X-API-Key")
 
 
@@ -178,6 +184,7 @@ def list_media(
     chapter: Optional[str] = None,
     media_type: Optional[str] = None,
     q: Optional[str] = None,
+    offset: int = Query(0, ge=0),
     limit: int = Query(100, ge=1, le=500),
     db: Session = Depends(get_db),
 ):
@@ -195,8 +202,9 @@ def list_media(
         query = query.filter(or_(MediaItem.title.ilike(p), MediaItem.subject.ilike(p), MediaItem.chapter.ilike(p), MediaItem.description.ilike(p)))
     def _nat_key(s):
         return [int(t) if t.isdigit() else t.lower() for t in re.split(r'(\d+)', str(s or ''))]
-    items = query.limit(limit).all()
-    items.sort(key=lambda i: (i.year, _nat_key(i.subject), _nat_key(i.chapter), i.tg_message_id or 0, _nat_key(i.title)))
+    items = query.all()
+    items.sort(key=lambda i: (i.year, _nat_key(i.subject), _nat_key(i.chapter), _nat_key(i.title), i.tg_message_id or 0, i.id))
+    items = items[offset:offset + limit]
     return [
         {
             "id": i.id, "title": i.title, "description": i.description, "media_type": i.media_type,
@@ -243,7 +251,15 @@ def auto_index_media(payload: IndexPayload, db: Session = Depends(get_db)):
         notif_type="upload",
         action_url=payload.file_url,
     ))
-    db.commit()
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        existing = db.query(MediaItem).filter_by(tg_channel_id=payload.tg_channel_id,
+                                                 tg_message_id=payload.tg_message_id).first()
+        if existing:
+            return {"status": "duplicate_skipped", "id": existing.id}
+        raise
     db.refresh(record)
     return {"status": "indexed_and_notified", "id": record.id, "year": record.year, "subject": record.subject, "chapter": record.chapter}
 
@@ -319,11 +335,15 @@ def get_quiz_questions(
 
 @app.post("/api/quiz/submit")
 def submit_quiz(payload: QuizSubmitPayload, db: Session = Depends(get_db)):
+    if payload.score > payload.total:
+        raise HTTPException(422, "Score exceeds total")
     pct = round((payload.score / max(1, payload.total)) * 100, 1)
     prev = db.query(QuizAttempt).filter(
         QuizAttempt.device_id == payload.device_id,
         QuizAttempt.year == payload.year,
         QuizAttempt.subject == payload.subject,
+        QuizAttempt.chapter == payload.chapter,
+        QuizAttempt.difficulty == payload.difficulty,
     ).order_by(QuizAttempt.created_at.desc()).first()
 
     improvement = round(pct - prev.percentage, 1) if prev else 0.0
@@ -413,27 +433,48 @@ async def openverse_search(q: str = Query(..., min_length=2), limit: int = Query
 
 
 
+@app.get("/download/android.apk")
+def android_download():
+    configured = os.getenv("APP_UPDATE_URL", "").strip()
+    if (configured.startswith("https://") and configured.split("?")[0].lower().endswith(".apk")
+            and not configured.split("?")[0].endswith("/download/android.apk")):
+        return RedirectResponse(configured, status_code=302)
+    local = ROOT_DIR / "downloads/BETA.apk"
+    if not local.is_file():
+        raise HTTPException(503, "APK unavailable. Run prepare_assets.py on the server.")
+    return FileResponse(local, filename="BETA.apk", media_type="application/vnd.android.package-archive")
+
+
 @app.get("/api/app-version")
 def get_app_version():
     """Remote APK & Web App version manifest for auto-update checks."""
     return {
         "app_name": os.getenv("APP_NAME", "BETA"),
-        "version_code": int(os.getenv("APP_VERSION_CODE", "1")),
-        "version_name": os.getenv("APP_VERSION_NAME", "2.2.0"),
+        "version_code": int(os.getenv("APP_VERSION_CODE", "2")),
+        "version_name": os.getenv("APP_VERSION_NAME", "2.3.0"),
         "force_update": os.getenv("APP_FORCE_UPDATE", "false").lower() == "true",
-        "apk_url": os.getenv("APP_UPDATE_URL", os.getenv("SUPPORT_CHANNEL_URL", "https://t.me/betabot_hub")),
+        "apk_url": "/download/android.apk",
         "release_notes": os.getenv("APP_RELEASE_NOTES", "Latest lectures, MCQ tests, Enhance Video & UI updates are live!"),
     }
 
 
 class IndexJobPayload(BaseModel):
     channel_id: str
-    start_msg_id: int = 0
-    end_msg_id: int = 0
+    start_msg_id: int = Field(0, ge=0, le=2147483647)
+    end_msg_id: int = Field(0, ge=0, le=2147483647)
 
 
 @app.post("/api/index-jobs", dependencies=[Depends(verify_api_key)])
 def create_index_job(payload: IndexJobPayload, db: Session = Depends(get_db)):
+    if not re.fullmatch(r"-?\d{1,18}|@?[a-zA-Z][a-zA-Z0-9_]{3,31}", payload.channel_id):
+        raise HTTPException(422, "Invalid channel ID or username")
+    if payload.end_msg_id and payload.start_msg_id > payload.end_msg_id:
+        raise HTTPException(422, "End ID precedes start ID")
+    queued = db.query(IndexJob).filter_by(**payload.model_dump()).filter(
+        IndexJob.status.in_(["pending", "running"])).first()
+    if queued:
+        return {"status": queued.status, "job_id": queued.id, "channel_id": queued.channel_id,
+                "start_msg_id": queued.start_msg_id}
     job = IndexJob(channel_id=str(payload.channel_id), start_msg_id=max(0, payload.start_msg_id), end_msg_id=max(0, payload.end_msg_id))
     db.add(job)
     db.commit()
@@ -499,7 +540,9 @@ async def download_media_item(item_id: int, kind: str = Query("video"), db: Sess
 
     # Support local static file path if stored locally
     local_candidate = (ROOT_DIR / src_url.lstrip("/")) if src_url.startswith("/") else None
-    if local_candidate and local_candidate.exists() and local_candidate.is_file():
+    if local_candidate and not local_candidate.resolve().is_relative_to((APP_DIR / "assets").resolve()):
+        raise HTTPException(404, "Unknown asset")
+    if local_candidate and local_candidate.is_file():
         return FileResponse(
             str(local_candidate),
             media_type=default_ct,
@@ -553,7 +596,9 @@ def sw():
 
 @app.get("/{full_path:path}")
 def serve_spa(full_path: str):
-    if full_path.startswith("api/"):
+    if full_path == "api":
+        return RedirectResponse("/docs")
+    if full_path.startswith(("api/", "static/")):
         raise HTTPException(status_code=404, detail="API endpoint not found")
     index_file = APP_DIR / "index.html"
     return FileResponse(str(index_file)) if index_file.exists() else JSONResponse({"message": "BETA API running"})

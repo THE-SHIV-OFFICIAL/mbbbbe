@@ -10,7 +10,7 @@
         android:hardwareAccelerated="true"
         android:label="@string/app_name"
         android:theme="@style/Theme.BETA"
-        android:usesCleartextTraffic="true">
+        android:usesCleartextTraffic="false" android:icon="@drawable/beta_logo">
 
         <activity
             android:name=".MainActivity"

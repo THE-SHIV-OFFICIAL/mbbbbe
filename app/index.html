@@ -6,7 +6,11 @@
   <meta name="theme-color" content="#060911" />
   <link rel="manifest" href="/manifest.json" />
   <title>BETA — MBBS Study Companion</title>
-  <script defer src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <script src="/static/assets/study.js"></script>
+  <script defer src="/static/assets/three/three.min.js"></script>
+  <script defer src="/static/assets/three/GLTFLoader.js"></script>
+  <script defer src="/static/assets/three/OrbitControls.js"></script>
+  <script defer src="/static/assets/lab.js"></script>
   <script>
     // Hide ECG Loader once booted
     function hideBetaLoader() {
@@ -47,19 +51,19 @@
 
   
     // Remote Auto-Update Check (Old APK detects new version/website updates automatically)
-    const CURRENT_APK_CODE = 1;
+    const CURRENT_APK_CODE = 2;
     async function checkAppUpdate() {
       try {
         const res = await fetch(`${API}/api/app-version?t=${Date.now()}`, { cache: "no-store" });
         if (!res.ok) return;
         const info = await res.json();
-        if (Number(info.version_code) > CURRENT_APK_CODE) {
+        if (nativeApp && Number(info.version_code) > CURRENT_APK_CODE) {
           const box = document.createElement("div");
           box.className = "modal-backdrop open";
           box.innerHTML = `<div class="modal-box">
             <h2>Update Available (v${info.version_name})</h2>
             <p>${info.release_notes}</p>
-            <a class="btn btn-primary" style="width:100%;margin-bottom:8px;" href="${info.apk_url}" target="_blank">Update Now</a>
+            <a class="btn btn-primary" style="width:100%;margin-bottom:8px;" href="${API}${info.apk_url}" target="_blank">Update Now</a>
             ${info.force_update ? "" : `<button class="btn btn-outline" style="width:100%;" onclick="this.closest('.modal-backdrop').remove()">Later</button>`}
           </div>`;
           document.body.appendChild(box);
@@ -305,7 +309,22 @@
       background: rgba(6, 9, 17, 0.38); padding: 2px 8px; border-radius: 6px; margin-bottom: 4px;
     }
 
-  </style>
+      #plate {position:absolute;inset:0;margin:auto;width:min(94%,43vh);max-height:96%;aspect-ratio:1;background:url(/static/assets/atlas.webp) 0 0/300% 300%;border-radius:12px}
+    .lab-stage {height:clamp(300px,46vh,520px);min-height:0;overflow:visible;margin-bottom:86px}
+    .lab-hud-bottom {bottom:auto;top:calc(100% + 8px)}
+    .lab-hud-top {top:4px;left:4px;right:4px}
+    .lab-btn {min-height:34px}
+    #parts {width:100%;padding:10px;border-radius:10px}
+    #labStatus {font-size:12px;line-height:1.5;margin:8px 0;color:var(--muted)}
+    #labStatus a {color:var(--cyan)}
+    #plate {clip-path:inset(0)}
+    .lab-hud-bottom,.lab-hud-top {z-index:2}
+    #plateFrame {position:absolute;inset:0;overflow:hidden;border-radius:18px;background:#030918}
+    #modelPills {scrollbar-width:none}
+    #modelPills::-webkit-scrollbar {display:none}
+    .lab-btn[hidden],#parts[hidden] {display:none}
+    .home-cta-row {flex-wrap:wrap}
+    </style>
 </head>
 <body>
   <div id="betaLoader">
@@ -341,13 +360,14 @@
           <h1 id="welcomeHeading">Welcome to BETA</h1>
           <p style="margin-top:8px;">
             Free-for-all study companion for <strong>MBBS, BDS &amp; BAMS</strong> students.
-            Split-screen lectures + PDF notes, phone-storage downloads, animated <strong>MCQ practice tests</strong>, practical viva papers &amp; interactive <strong>3D/4D lab</strong>.
+            Split-screen lectures + PDF notes, phone-storage downloads, animated <strong>MCQ practice tests</strong>, practical viva papers &amp; interactive <strong>3D lab</strong>.
           </p>
         </div>
         <div class="home-cta-row">
           <button class="btn btn-primary" onclick="switchView('years')">Start Studying</button>
           <button class="btn btn-outline" onclick="switchView('tests')">Practice MCQs</button>
           <button class="btn btn-outline" onclick="switchView('lab3d')">3D Lab</button>
+          <a class="btn btn-outline" id="apkLink" href="/download/android.apk" download="BETA.apk">↓ Download Android APK</a>
         </div>
         <div class="home-feature-row">
           <div class="mini-stat"><strong>1st–4th Year</strong>Chapter-wise Library</div>
@@ -397,9 +417,9 @@
             <label>Difficulty Level</label>
             <select id="quizDiff">
               <option value="easy">Easy</option>
-              <option value="medium" selected>Medium</option>
+              <option value="medium">Medium</option>
               <option value="hard">Hard</option>
-              <option value="all">Mixed (All Levels)</option>
+              <option value="all" selected>Mixed (All Levels)</option>
             </select>
           </div>
           <div class="form-group">
@@ -460,30 +480,34 @@
 
     <!-- 3D LAB -->
     <section id="view-lab3d" class="view">
-      <div class="section-title">Interactive 3D / 4D Practical Lab</div>
+      <div class="section-title">Practical Lab · Anatomy Atlas</div>
       <div class="pills" id="modelPills">
-        <button class="pill active" onclick="load3DModel('heart', this)">Heart</button>
-        <button class="pill" onclick="load3DModel('lungs', this)">Lungs</button>
-        <button class="pill" onclick="load3DModel('brain', this)">Brain</button>
-        <button class="pill" onclick="load3DModel('kidney', this)">Kidney</button>
-        <button class="pill" onclick="load3DModel('eye', this)">Eye</button>
-        <button class="pill" onclick="load3DModel('bone', this)">Osteology</button>
-        <button class="pill" onclick="load3DModel('microbe', this)">Microbe</button>
+        <button class="pill active" onclick="lab.showPlate('heart', this)">Heart</button>
+        <button class="pill" onclick="lab.showPlate('lungs', this)">Lungs</button>
+        <button class="pill" onclick="lab.showPlate('brain', this)">Brain</button>
+        <button class="pill" onclick="lab.showPlate('kidney', this)">Kidney</button>
+        <button class="pill" onclick="lab.showPlate('eye', this)">Eye</button>
+        <button class="pill" onclick="lab.showPlate('bone', this)">Osteology</button>
+        <button class="pill" onclick="lab.showPlate('stomach')">Stomach</button>
+        <button class="pill" onclick="lab.showPlate('microbe', this)">Microbe</button>
       </div>
       <div class="lab-stage">
-        <canvas id="threeCanvas"></canvas>
+        <div id="plateFrame"><div id="plate" role="img" aria-label="Selected anatomical illustration"></div></div><canvas style="position:relative" id="threeCanvas"></canvas>
         <div class="lab-hud-top">
           <span class="hud-badge" id="modelBadge">Heart • 72 BPM</span>
           <span class="hud-badge" id="xrayBadge">Surface View</span>
         </div>
         <div class="lab-hud-bottom">
-          <button class="lab-btn active" id="btnAutoRot" onclick="toggleAutoRotate()">Auto-Rotate</button>
-          <button class="lab-btn" id="btnXray" onclick="toggleXray()">X-Ray Internal</button>
-          <button class="lab-btn" onclick="zoom3D(-0.8)">Zoom +</button>
-          <button class="lab-btn" onclick="zoom3D(0.8)">Zoom −</button>
-          <button class="lab-btn" onclick="reset3DCam()">Reset</button>
+          <button class="lab-btn active" id="viewMode" onclick="lab.explore()">Explore 3D</button>
+          <button class="lab-btn" id="btnAutoRot" onclick="lab.rotate()">Auto-Rotate</button>
+          <button class="lab-btn" id="btnXray" onclick="lab.slice()">Section</button>
+          <button class="lab-btn" onclick="lab.zoom(-0.8)">Zoom +</button>
+          <button class="lab-btn" onclick="lab.zoom(0.8)">Zoom −</button>
+          <button class="lab-btn" onclick="lab.reset()">Reset</button>
         </div>
       </div>
+      <select id="parts" aria-label="Isolate structure" hidden></select>
+      <div id="labStatus" role="status"></div>
       <div class="lab-label-box" id="modelInfoBox">Drag with 1 finger to rotate 360° • Pinch / scroll to zoom. Zooming close enables translucent X-Ray internal reveal.</div>
     </section>
 
@@ -525,8 +549,8 @@
       </div>
       <div class="section-title" style="margin-top:16px;">Official Links</div>
       <div class="grid-2">
-        <a class="card" href="https://t.me/betabot_hub" target="_blank" style="text-decoration:none; color:inherit; display:flex; align-items:center; gap:12px;"><img src="/static/assets/support_avatar.png" onerror="this.src='/static/assets/beta_logo.png'" style="width:46px;height:46px;border-radius:50%;object-fit:cover;border:2px solid #00e5ff;" alt="Support"/><div><h3>Support Channel</h3><p>t.me/betabot_hub</p></div></a>
-        <a class="card" href="https://t.me/sukoon_s" target="_blank" style="text-decoration:none; color:inherit; display:flex; align-items:center; gap:12px;"><img src="/static/assets/owner_avatar.png" onerror="this.src='/static/assets/beta_logo.png'" style="width:46px;height:46px;border-radius:50%;object-fit:cover;border:2px solid #a855f7;" alt="Owner"/><div><h3>Owner</h3><p>t.me/sukoon_s</p></div></a>
+        <a class="card" href="https://t.me/betabot_hub" target="_blank" style="text-decoration:none; color:inherit; display:flex; align-items:center; gap:12px;"><img src="/static/assets/support_avatar.png" onerror="this.onerror=null; this.src='/static/assets/beta_logo.png'" style="width:46px;height:46px;border-radius:50%;object-fit:cover;border:2px solid #00e5ff;" alt="Support"/><div><h3>Support Channel</h3><p>t.me/betabot_hub</p></div></a>
+        <a class="card" href="https://t.me/sukoon_s" target="_blank" style="text-decoration:none; color:inherit; display:flex; align-items:center; gap:12px;"><img src="/static/assets/owner_avatar.png" onerror="this.onerror=null; this.src='/static/assets/beta_logo.png'" style="width:46px;height:46px;border-radius:50%;object-fit:cover;border:2px solid #a855f7;" alt="Owner"/><div><h3>Owner</h3><p>t.me/sukoon_s</p></div></a>
       </div>
     </section>
   </main>
@@ -612,10 +636,14 @@
   </nav>
 
   <script>
-    const API = "";
+    const nativeApp = location.hostname === "appassets.androidplatform.net";
+    const API = nativeApp ? "https://betastudy.up.railway.app" : "";
+    if (nativeApp) document.getElementById("apkLink").remove();
+    const esc = v => String(v??"").replaceAll("&","&amp;").replaceAll("<","&lt;").replaceAll(">","&gt;").replaceAll('"',"&quot;").replaceAll("'","&#39;");
+    const jsonOK = r => { if (!r.ok) throw Error(String(r.status)); return r.json(); };
     const state = {
       currentYear: 1, currentSubject: "All", pracYear: 0,
-      media: [], practicals: [], curriculum: {}, notifications: [],
+      media: [], practicals: study.practicals, curriculum: study.curriculum, notifications: [],
       activeItem: null, activeBlobUrl: null,
       quizQuestions: [], quizIdx: 0, quizScore: 0, quizAnswered: false,
       deviceId: localStorage.getItem("beta_device_id") || ("dev_" + Math.random().toString(36).slice(2, 10)),
@@ -664,8 +692,8 @@
       document.getElementById("offlineStorageInfo").textContent = `${items.length} saved item(s) • ${totalMb} MB offline cache`;
       document.getElementById("offlineGrid").innerHTML = items.length ? items.map(r => `
         <div class="card" onclick="playOffline(${r.meta.id})">
-          <h3>${r.meta.title}</h3>
-          <p>Year ${r.meta.year} • ${r.meta.subject}</p>
+          <h3>${esc(r.meta.title)}</h3>
+          <p>Year ${r.meta.year} • ${esc(r.meta.subject)}</p>
           <div class="tag-row">
             <span class="tag green">OFFLINE READY</span>
             <span class="tag violet">${((r.sizeBytes||0)/1048576).toFixed(1)} MB</span>
@@ -680,7 +708,7 @@
       document.querySelectorAll(".view").forEach(el => el.classList.remove("active"));
       document.getElementById("view-" + v).classList.add("active");
       document.querySelectorAll(".nav-item").forEach(b => b.classList.toggle("active", b.dataset.view === v));
-      if (v === "lab3d") setTimeout(initThreeIfNeeded, 60);
+      if (v === "lab3d") lab.open();
       if (v === "offline") renderOfflineList();
       if (v === "tests") loadQuizHistory();
     }
@@ -712,19 +740,16 @@
       if (state.notifications.length) localStorage.setItem("beta_last_notif", state.notifications[0].id);
       document.getElementById("notifDot").style.display = "none";
       document.getElementById("notifList").innerHTML = state.notifications.length
-        ? state.notifications.map(n => `<div class="notif-card"><h4>${n.notif_type === 'upload' ? '📥 ' : '📢 '}${n.title}</h4><p>${n.message}</p></div>`).join("")
+        ? state.notifications.map(n => `<div class="notif-card"><h4>${n.notif_type === 'upload' ? '📥 ' : '📢 '}${esc(n.title)}</h4><p>${esc(n.message)}</p></div>`).join("")
         : `<p>No announcements yet.</p>`;
     }
 
     // Load Core Data
     async function loadAllData() {
       try {
-        const [curR, medR, pracR, profR] = await Promise.all([
-          fetch(`${API}/api/curriculum`), fetch(`${API}/api/media?limit=300`),
-          fetch(`${API}/api/practicals`), fetch(`${API}/api/profile/${state.deviceId}`),
-        ]);
+        const [curR, pracR, profR] = await Promise.all(["curriculum","practicals","profile/"+state.deviceId].map(path =>
+          fetch(API+"/api/"+path).catch(()=>({ok:false}))));
         if (curR.ok) state.curriculum = await curR.json();
-        if (medR.ok) state.media = await medR.json();
         if (pracR.ok) state.practicals = await pracR.json();
         if (profR.ok) {
           const p = await profR.json();
@@ -735,6 +760,25 @@
         }
       } catch (_) {}
       renderSubjectPills(); renderMediaList(); renderPracticals(); populateQuizSubjects(); loadNotifications();
+    }
+
+    async function loadLectures() {
+      const grid = document.getElementById("mediaGrid");
+      state.mediaError = false;
+      state.loading = true;
+      renderMediaList();
+      const items = new Map();
+      try {
+        for (let offset=0;;offset+=500) {
+          const page=await fetch(API+"/api/media?limit=500&offset="+offset).then(jsonOK);
+          const before=items.size;
+          page.forEach(m=>items.set(m.id,m));
+          if (page.length<500 || before===items.size) break;
+        }
+        state.media=[...items.values()];
+      } catch (_) {state.mediaError=true;}
+      state.loading=false;
+      renderMediaList();
     }
 
     // Years & Media
@@ -751,28 +795,29 @@
     }
     function renderMediaList() {
       const q = (document.getElementById("yearSearch").value || "").toLowerCase();
+      const grid = document.getElementById("mediaGrid");
+      if (state.loading) {grid.textContent="Loading lectures…";return;}
+      if (state.mediaError) {grid.innerHTML='<button class="btn btn-outline" onclick="loadLectures()">Lectures unavailable · Retry</button>';return;}
       const filtered = state.media.filter(m => m.year === state.currentYear && (state.currentSubject === "All" || m.subject === state.currentSubject) && (!q || (m.title + m.chapter + m.subject).toLowerCase().includes(q)));
-      const nat = (a, b) => String(a || "").localeCompare(String(b || ""), undefined, { numeric: true, sensitivity: "base" });
-      filtered.sort((a, b) => nat(a.subject, b.subject) || nat(a.chapter, b.chapter) || nat(a.title, b.title));
       if (!filtered.length) {
         document.getElementById("mediaGrid").innerHTML = `<div class="card" style="grid-column:1/-1;"><h3>No lectures indexed yet</h3><p>Use /upload or /manualindex in the bot to add lectures in sequence.</p></div>`;
         return;
       }
       const groups = {};
       filtered.forEach(it => {
-        const key = `${it.subject} — ${it.chapter}`;
+        const key = `${esc(it.subject)} — ${esc(it.chapter)}`;
         if (!groups[key]) groups[key] = [];
         groups[key].push(it);
       });
       document.getElementById("mediaGrid").innerHTML = Object.entries(groups).map(([chapTitle, list]) => `
         <div style="grid-column:1/-1; margin-top:10px;">
-          <div class="section-title" style="color:var(--cyan); margin:6px 0 8px;">${chapTitle}</div>
+          <div class="section-title" style="color:var(--cyan); margin:6px 0 8px;">${esc(chapTitle)}</div>
           <div class="grid-3">
             ${list.map((it, idx) => `
-              <div class="card" onclick='openPlayer(${JSON.stringify(it).replace(/'/g, "&#39;")})'>
-                <h3>${idx + 1}. ${it.title}</h3>
-                <p>${it.subject} • ${it.chapter}</p>
-                <div class="tag-row"><span class="tag">${it.media_type.toUpperCase()}</span><span class="tag violet">Lec ${idx + 1}</span><span class="tag green">Watch &amp; Download</span></div>
+              <div class="card" onclick="openPlayer(state.media.find(m=>m.id===${it.id}))">
+                <h3>${esc(it.title)}</h3>
+                <p>${esc(it.subject)} • ${esc(it.chapter)}</p>
+                <div class="tag-row"><span class="tag">${it.media_type.toUpperCase()}</span><span class="tag violet">${it.media_type==="video" ? "Lec "+list.slice(0,idx+1).filter(m=>m.media_type==="video").length : "Material"}</span><span class="tag green">Open</span></div>
               </div>`).join("")}
           </div>
         </div>`).join("");
@@ -792,14 +837,24 @@
       const diff = document.getElementById("quizDiff").value;
       const mode = document.getElementById("quizMode").value;
       const chap = mode === "chapter" ? document.getElementById("quizChapter").value.trim() : "";
+      if (mode==="chapter" && !chap) return alert("Enter a chapter keyword.");
+      if (state.starting) return;
+      state.starting=true;
       const params = new URLSearchParams({
         year: y, subject: subj, difficulty: diff,
         full_subject: mode === "full" ? "true" : "false",
         exclude_ids: state.seenQuizIds.join(","), limit: "10",
       });
       if (chap) params.set("chapter", chap);
-      const r = await fetch(`${API}/api/quiz/questions?${params}`);
-      const qs = r.ok ? await r.json() : [];
+      let qs;
+      try {
+        qs=await fetch(`${API}/api/quiz/questions?${params}`,{signal:AbortSignal.timeout(6000)}).then(jsonOK);
+      } catch (_) {
+        const matches=study.quiz.filter(q=>q.year===Number(y) && (subj==="All"||subj===q.subject)
+          && (diff==="all"||diff===q.difficulty) && q.chapter.toLowerCase().includes(chap.toLowerCase()));
+        const unseen=matches.filter(q=>!state.seenQuizIds.includes(q.id));
+        qs=(unseen.length?unseen:matches).slice(0,10);
+      } finally { state.starting=false; }
       if (!qs.length) { alert("No questions found for this filter. Try Mixed difficulty or Full Subject Test."); return; }
       state.quizQuestions = qs; state.quizIdx = 0; state.quizScore = 0; state.quizAnswered = false;
       document.getElementById("quizSetupCard").style.display = "none";
@@ -820,13 +875,14 @@
       document.getElementById("quizNextBtn").style.display = "none";
       const letters = ["A", "B", "C", "D"];
       document.getElementById("quizOptions").innerHTML = q.options.map((opt, idx) =>
-        `<button class="mcq-option" id="opt-${idx}" onclick="selectAnswer(${idx})"><strong>${letters[idx]}.</strong> ${opt}</button>`).join("");
+        `<button class="mcq-option" id="opt-${idx}" onclick="selectAnswer(${idx})"><strong>${letters[idx]}.</strong> ${esc(opt)}</button>`).join("");
     }
 
     function selectAnswer(chosen) {
       if (state.quizAnswered) return;
       state.quizAnswered = true;
       const q = state.quizQuestions[state.quizIdx];
+      document.getElementById("quizProgressFill").style.width = ((state.quizIdx+1)*100/state.quizQuestions.length)+"%";
       if (!state.seenQuizIds.includes(q.id)) {
         state.seenQuizIds.push(q.id);
         localStorage.setItem("beta_seen_mcqs", JSON.stringify(state.seenQuizIds.slice(-150)));
@@ -838,12 +894,12 @@
       const expl = document.getElementById("quizExplanation");
       if (chosen === q.correct_index) {
         state.quizScore++;
-        expl.innerHTML = `<strong style="color:var(--green);">✓ Correct!</strong><br>${q.explanation}`;
+        expl.innerHTML = `<strong style="color:var(--green);">✓ Correct!</strong><br>${esc(q.explanation)}`;
       } else {
         chosenBtn.classList.add("wrong");
         document.getElementById("quizQuestionCard").classList.add("shake");
         setTimeout(() => document.getElementById("quizQuestionCard").classList.remove("shake"), 350);
-        expl.innerHTML = `<strong style="color:var(--rose);">✕ Wrong Answer.</strong> Correct option is highlighted in green.<br><br><strong>Detailed Solution:</strong> ${q.explanation}`;
+        expl.innerHTML = `<strong style="color:var(--rose);">✕ Wrong Answer.</strong> Correct option is highlighted in green.<br><br><strong>Detailed Solution:</strong> ${esc(q.explanation)}`;
       }
       expl.style.display = "block";
       document.getElementById("quizNextBtn").textContent = state.quizIdx + 1 === state.quizQuestions.length ? "Finish & View Marks" : "Next Question →";
@@ -851,6 +907,9 @@
     }
 
     async function nextQuestion() {
+      if (!state.quizAnswered) return;
+      state.quizAnswered=false;
+      document.getElementById("quizNextBtn").style.display="none";
       if (state.quizIdx + 1 < state.quizQuestions.length) {
         state.quizIdx++; renderQuizQuestion(); return;
       }
@@ -864,7 +923,7 @@
           difficulty: document.getElementById("quizDiff").value,
           score: state.quizScore, total: state.quizQuestions.length,
         }),
-      }).then(r => r.json()).catch(() => ({ score: state.quizScore, total: state.quizQuestions.length, percentage: 0, improvement_pct: 0 }));
+      }).then(jsonOK).catch(() => ({ score: state.quizScore, total: state.quizQuestions.length, percentage: Math.round(1000*state.quizScore/state.quizQuestions.length)/10, unsaved:true }));
 
       document.getElementById("quizRunner").style.display = "none";
       document.getElementById("quizResultCard").style.display = "block";
@@ -872,7 +931,7 @@
       const imp = res.improvement_pct;
       document.getElementById("quizImprovementText").innerHTML = res.previous_pct !== null && res.previous_pct !== undefined
         ? (imp >= 0 ? `<span style="color:var(--green);">▲ Improved by +${imp}% vs previous attempt (${res.previous_pct}%)</span>` : `<span style="color:var(--rose);">▼ ${imp}% vs previous attempt (${res.previous_pct}%) — revise explanations!</span>`)
-        : "First attempt recorded! Take another test to track your improvement.";
+        : res.unsaved ? "Score calculated locally. History could not be saved." : "First attempt recorded! Take another test to track your improvement.";
       loadQuizHistory();
     }
 
@@ -887,8 +946,8 @@
         const rows = await fetch(`${API}/api/quiz/history/${state.deviceId}`).then(r => r.json());
         document.getElementById("quizHistoryGrid").innerHTML = rows.length ? rows.map(r => `
           <div class="card" style="cursor:default;">
-            <h3>${r.subject} — ${r.score}/${r.total} (${r.percentage}%)</h3>
-            <p>${r.chapter} • ${r.difficulty.toUpperCase()} • Year ${r.year}</p>
+            <h3>${esc(r.subject)} — ${r.score}/${r.total} (${r.percentage}%)</h3>
+            <p>${esc(r.chapter)} • ${esc(r.difficulty.toUpperCase())} • Year ${r.year}</p>
             <div class="tag-row"><span class="tag ${r.improvement_pct >= 0 ? 'green' : 'rose'}">${r.improvement_pct >= 0 ? '+' : ''}${r.improvement_pct}%</span></div>
           </div>`).join("") : `<div class="card" style="grid-column:1/-1;"><p>No attempts yet. Start your first MCQ test above!</p></div>`;
       } catch (_) {}
@@ -899,16 +958,25 @@
     function renderPracticals() {
       const items = state.practicals.filter(p => state.pracYear === 0 || p.year === state.pracYear);
       document.getElementById("practicalsGrid").innerHTML = items.map(p => `
-        <div class="card" onclick="openPractical3D('${p.model_3d_key}', '${p.title.replace(/'/g,"\\'")}', '${p.viva_notes.replace(/'/g,"\\'")}')">
+        <div class="card" onclick="openPractical3D(${p.id})">
           <h3>${p.title}</h3><p><strong>${p.subject}</strong> (${p.paper_name})</p>
           <p style="margin-top:6px; color:var(--cyan); font-size:12px;">${p.viva_notes}</p>
-          <div class="tag-row"><span class="tag">Year ${p.year}</span><span class="tag violet">3D: ${p.model_3d_key.toUpperCase()}</span></div>
+          <div class="tag-row"><span class="tag">Year ${p.year}</span><span class="tag violet">Lab: ${p.model_3d_key.toUpperCase()}</span></div>
         </div>`).join("");
     }
-    function openPractical3D(k, t, v) { switchView("lab3d"); setTimeout(() => { initThreeIfNeeded(); load3DModel(k); document.getElementById("modelInfoBox").innerHTML = `<strong>${t}</strong><br>${v}`; }, 80); }
+    function openPractical3D(id) {
+      const p = state.practicals.find(p=>p.id===id);
+      switchView("lab3d");
+      lab.showPlate(p.model_3d_key);
+      document.getElementById("modelInfoBox").textContent = [p.title,p.summary,p.viva_notes,p.reagents_or_tools].filter(Boolean).join(" • ");
+    }
 
     // Player
     async function openPlayer(item, offlineRec = null) {
+      if (/^https?:\/\/(t\.me|telegram\.me)\//i.test(item.file_url)) {
+        window.location.assign(item.file_url);
+        return;
+      }
       state.activeItem = item;
       if (state.activeBlobUrl) { URL.revokeObjectURL(state.activeBlobUrl); state.activeBlobUrl = null; }
       document.getElementById("playerOverlay").classList.add("open");
@@ -917,6 +985,10 @@
       const video = document.getElementById("lectureVideo");
       const st = document.getElementById("offlineStatus");
       const saved = offlineRec || await getOfflineRec(item.id).catch(() => null);
+      if (state.activeItem !== item) return;
+      video.pause();
+      video.removeAttribute("src");
+      document.getElementById("downloadVideoBtn").style.display=item.media_type==="video"?"":"none";
       if (saved && saved.mediaBlob) {
         st.style.display = "block"; st.textContent = "Playing Offline from device cache.";
         state.activeBlobUrl = URL.createObjectURL(saved.mediaBlob);
@@ -928,12 +1000,13 @@
         if (item.media_type === "video") { video.src = item.file_url; video.play().catch(() => {}); } else video.pause();
       }
       document.getElementById("downloadVideoBtn").href = item.id ? `${API}/api/download/${item.id}?kind=video` : item.file_url;
-      const pdfUrl = (saved && saved.pdfBlob) ? URL.createObjectURL(saved.pdfBlob) : (item.notes_pdf_url || item.file_url);
+      const pdfUrl = (saved && saved.pdfBlob) ? URL.createObjectURL(saved.pdfBlob) : (item.media_type==="video" ? item.notes_pdf_url : (state.activeBlobUrl || item.file_url));
+      document.getElementById("downloadNotesBtn").style.display=pdfUrl?"":"none";
       document.getElementById("downloadNotesBtn").href = (saved && saved.pdfBlob) ? pdfUrl : (item.id ? `${API}/api/download/${item.id}?kind=pdf` : pdfUrl);
-      document.getElementById("notesFrame").src = pdfUrl;
+      document.getElementById("notesFrame").src = pdfUrl || "about:blank";
       document.getElementById("notesText").textContent = item.description || "";
     }
-    function closePlayer() { const v = document.getElementById("lectureVideo"); v.pause(); v.src = ""; document.getElementById("playerOverlay").classList.remove("open"); }
+    function closePlayer() { state.activeItem=null; document.getElementById("notesFrame").src="about:blank"; const v = document.getElementById("lectureVideo"); v.pause(); v.src = ""; document.getElementById("playerOverlay").classList.remove("open"); }
     
     function skipVideo(deltaSec) {
       const v = document.getElementById("lectureVideo");
@@ -952,75 +1025,9 @@
       setTimeout(() => document.getElementById("profileSavedMsg").textContent = "", 2500);
     }
 
-    // Three.js 3D Engine
-    let threeReady = false, scene, camera, renderer, rootGroup, currentModelKey = "heart";
-    let autoRotate = true, xrayMode = false, dragging = false, prevX = 0, prevY = 0, pinchDist = 0;
-    function initThreeIfNeeded() {
-      if (threeReady || typeof THREE === "undefined") return;
-      const canvas = document.getElementById("threeCanvas");
-      scene = new THREE.Scene();
-      camera = new THREE.PerspectiveCamera(45, canvas.clientWidth / (canvas.clientHeight || 350), 0.1, 100);
-      camera.position.set(0, 1.2, 5.2);
-      renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
-      renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2)); renderer.setSize(canvas.clientWidth, canvas.clientHeight || 350);
-      renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.15;
-      scene.add(new THREE.AmbientLight(0x38bdf8, 0.45));
-      const key = new THREE.DirectionalLight(0xffffff, 1.25); key.position.set(4, 6, 5); scene.add(key);
-      const rim = new THREE.PointLight(0x00e5ff, 1.8, 18); rim.position.set(-4, 2, -3); scene.add(rim);
-      const g = new THREE.GridHelper(14, 28, 0x00e5ff, 0x0e293d); g.position.y = -2; g.material.opacity = 0.28; g.material.transparent = true; scene.add(g);
-      rootGroup = new THREE.Group(); scene.add(rootGroup);
-      canvas.addEventListener("pointerdown", e => { dragging = true; prevX = e.clientX; prevY = e.clientY; });
-      window.addEventListener("pointerup", () => dragging = false);
-      window.addEventListener("pointermove", e => { if (!dragging) return; rootGroup.rotation.y += (e.clientX - prevX) * 0.01; rootGroup.rotation.x += (e.clientY - prevY) * 0.008; prevX = e.clientX; prevY = e.clientY; });
-      canvas.addEventListener("wheel", e => { e.preventDefault(); zoom3D(e.deltaY > 0 ? 0.35 : -0.35); }, { passive: false });
-      canvas.addEventListener("touchmove", e => { if (e.touches.length === 2) { const d = Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY); if (pinchDist) zoom3D((pinchDist - d) * 0.015); pinchDist = d; } }, { passive: true });
-      canvas.addEventListener("touchend", () => pinchDist = 0);
-      threeReady = true; load3DModel("heart"); animate3D();
-    }
-    const pbr = (c, e = 0, r = 0.32) => new THREE.MeshPhysicalMaterial({ color: c, emissive: e, emissiveIntensity: e ? 0.35 : 0, roughness: r, metalness: 0.08, clearcoat: 0.72, transparent: xrayMode, opacity: xrayMode ? 0.55 : 1 });
-    function load3DModel(k, el) {
-      if (el) { document.querySelectorAll("#modelPills .pill").forEach(p => p.classList.remove("active")); el.classList.add("active"); }
-      currentModelKey = k; if (!threeReady) return;
-      while (rootGroup.children.length) rootGroup.remove(rootGroup.children[0]);
-      document.getElementById("modelBadge").textContent = k.toUpperCase() + " • 3D/4D";
-      if (k === "heart") {
-        const lv = new THREE.Mesh(new THREE.SphereGeometry(0.95, 36, 36), pbr(0xdc2626, 0x3b0000)); lv.scale.set(0.9, 1.25, 0.82); rootGroup.add(lv);
-        const a = new THREE.Mesh(new THREE.TorusGeometry(0.55, 0.16, 16, 40, Math.PI * 1.15), pbr(0xff3b5c, 0x450a0a)); a.position.set(0, 0.95, -0.05); rootGroup.add(a);
-        const s = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.16, 1.3, 20), pbr(0x2563eb, 0x001b44)); s.position.set(-0.52, 0.95, -0.1); rootGroup.add(s);
-      } else if (k === "lungs") {
-        const l = new THREE.Mesh(new THREE.SphereGeometry(0.9, 32, 32), pbr(0x38bdf8, 0x022c43, 0.45)); l.scale.set(0.78, 1.35, 0.72); l.position.x = -0.78; rootGroup.add(l);
-        const r = l.clone(); r.position.x = 0.78; rootGroup.add(r);
-      } else if (k === "brain") {
-        const l = new THREE.Mesh(new THREE.SphereGeometry(0.95, 36, 36), pbr(0xf472b6, 0x4c1d95, 0.48)); l.scale.set(0.72, 0.9, 1.18); l.position.x = -0.42; rootGroup.add(l);
-        const r = l.clone(); r.position.x = 0.42; rootGroup.add(r);
-      } else if (k === "kidney") {
-        const kk = new THREE.Mesh(new THREE.SphereGeometry(0.95, 32, 32), pbr(0x991b1b, 0x3b0764)); kk.scale.set(0.72, 1.28, 0.55); rootGroup.add(kk);
-      } else if (k === "eye") {
-        rootGroup.add(new THREE.Mesh(new THREE.SphereGeometry(1.05, 36, 36), pbr(0xe2e8f0, 0x0f172a, 0.22)));
-        const ir = new THREE.Mesh(new THREE.CircleGeometry(0.45, 32), pbr(0x00e5ff, 0x006d77, 0.15)); ir.position.z = 1.06; rootGroup.add(ir);
-      } else if (k === "bone") {
-        rootGroup.add(new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.22, 2.4, 24), pbr(0xe5e0d5, 0x1e293b, 0.65)));
-      } else {
-        const m = new THREE.Mesh(new THREE.SphereGeometry(0.85, 28, 28), pbr(0x10b981, 0x064e3b)); m.scale.set(0.75, 1.4, 0.75); rootGroup.add(m);
-      }
-    }
-    function toggleAutoRotate() { autoRotate = !autoRotate; document.getElementById("btnAutoRot").classList.toggle("active", autoRotate); }
-    function toggleXray() { xrayMode = !xrayMode; document.getElementById("btnXray").classList.toggle("active", xrayMode); document.getElementById("xrayBadge").textContent = xrayMode ? "Internal X-Ray Active" : "Surface View"; load3DModel(currentModelKey); }
-    function zoom3D(d) { if (!camera) return; camera.position.z = Math.max(2.1, Math.min(9, camera.position.z + d)); if (camera.position.z < 3.1 && !xrayMode) toggleXray(); }
-    function reset3DCam() { if (camera) { camera.position.set(0, 1.2, 5.2); rootGroup.rotation.set(0, 0, 0); } }
-    function animate3D() {
-      requestAnimationFrame(animate3D);
-      const t = performance.now() * 0.001;
-      if (autoRotate && !dragging) rootGroup.rotation.y += 0.006;
-      if (currentModelKey === "heart") rootGroup.scale.setScalar(1 + Math.pow(Math.max(0, Math.sin(t * 7.5)), 6) * 0.065);
-      else if (currentModelKey === "lungs") { const b = 1 + Math.sin(t * 1.5) * 0.06; rootGroup.scale.set(b, 1 + Math.sin(t * 1.5) * 0.03, b); }
-      else rootGroup.scale.setScalar(1);
-      renderer.render(scene, camera);
-    }
-
-    if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});
+    if (!nativeApp && "serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});
     applyTheme(localStorage.getItem("beta_theme") || "dark");
-    loadAllData();
+    renderPracticals(); populateQuizSubjects(); renderSubjectPills(); loadLectures(); loadAllData();
     if (!sessionStorage.getItem("beta_popup_seen")) setTimeout(openPopup, 500);
   </script>
 </body>

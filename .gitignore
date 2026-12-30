@@ -1,0 +1,12 @@
+__pycache__/
+*.pyc
+.env
+*.session*
+*.jks
+*.keystore
+*.idsig
+data/
+android/.gradle/
+android/**/build/
+downloads/BETA.apk
+app/assets/*.glb

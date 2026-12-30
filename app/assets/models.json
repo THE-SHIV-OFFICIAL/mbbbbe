@@ -1,0 +1,38 @@
+{
+  "heart": {
+    "path": "digital-objects/ref-organ/heart-female/v1.2/raw/VH_F_Heart.glb",
+    "size": 1745284,
+    "sha": "9afdfb2ccf926869813582cfe150dce8cb28377417a968a4f29a5b8dc060428b",
+    "doi": "https://doi.org/10.48539/HBM384.VWVH.465"
+  },
+  "lungs": {
+    "path": "digital-objects/ref-organ/lung-female/v1.2/raw/VH_F_Lung.glb",
+    "size": 11240608,
+    "sha": "a6a81718f4d0974bcbab47c6dc38efc941ad5c7f5f256bf7ff112c710a7fd932",
+    "doi": "https://doi.org/10.48539/HBM733.JCZJ.647"
+  },
+  "brain": {
+    "path": "digital-objects/ref-organ/brain-female/v1.2/raw/Allen_F_Brain.glb",
+    "size": 11977884,
+    "sha": "c5711a1a8bc62ca930b8bcf076def15315c11f5ad9bc7901e51f698406d38dbc",
+    "doi": "https://doi.org/10.48539/HBM883.TBLV.838"
+  },
+  "kidney": {
+    "path": "digital-objects/ref-organ/kidney-female-left/v1.2/raw/VH_F_Kidney_L.glb",
+    "size": 1330900,
+    "sha": "8ac1228e4db8c07cbf9f6c6dc7ca522c5b8d61f641927233a29ae6609b577403",
+    "doi": "https://doi.org/10.48539/HBM898.QGVV.734"
+  },
+  "eye": {
+    "path": "digital-objects/ref-organ/eye-female-left/v1.2/raw/3d-vh-f-eye-l.glb",
+    "size": 27462204,
+    "sha": "edf5bac3b3645cc96b606bfdc75ec26563b7bd056fdd42006c3e48e3fac9019c",
+    "doi": "https://doi.org/10.48539/HBM378.DBLX.423"
+  },
+  "bone": {
+    "path": "digital-objects/ref-organ/pelvis-female/v1.2/raw/VH_F_Pelvis.glb",
+    "size": 1593336,
+    "sha": "155603d0c44a8ed1e0ca307f1ec3037941304f29f4187631135a9a150fab048d",
+    "doi": "https://doi.org/10.48539/HBM427.CCRP.887"
+  }
+}

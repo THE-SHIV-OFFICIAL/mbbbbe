@@ -50,7 +50,7 @@ def parse_metadata(caption: str, filename: str = "", default_year: int = 1, defa
       Chapter: Cardiac Cycle
     """
     text = f"{caption or ''} {filename or ''}".strip()
-    lower = text.lower()
+    lower = text.lower().replace("_", " ")
 
     # Detect Year
     year = default_year
@@ -59,18 +59,21 @@ def parse_metadata(caption: str, filename: str = "", default_year: int = 1, defa
         token = m_year.group(1)
         year = {"1st": 1, "first": 1, "2nd": 2, "second": 2, "3rd": 3, "third": 3, "4th": 4, "fourth": 4, "final": 4}.get(token, default_year)
 
+    explicit = re.search(r"\b(?:year|yr)\s*([1-4])\b", lower)
+    if explicit:
+        year = int(explicit.group(1))
     # Detect Subject
     subject = default_subject
     for key, (subj_year, subj_name) in SUBJECT_MAP.items():
         if re.search(rf"\b{re.escape(key)}\b", lower):
             subject = subj_name
-            if not m_year:
+            if not (m_year or explicit):
                 year = subj_year
             break
 
     # Detect Chapter
     chapter = "General"
-    m_chap = re.search(r"(?:chapter|ch|topic|unit)\s*[:\-]\s*([^\n|#]+)", text, re.IGNORECASE)
+    m_chap = re.search(r"(?:chapter|ch|topic|unit)\s*[:\-]\s*([^\n|#]+)", caption or filename, re.IGNORECASE)
     if m_chap:
         chapter = m_chap.group(1).strip()[:150]
     else:
@@ -81,7 +84,7 @@ def parse_metadata(caption: str, filename: str = "", default_year: int = 1, defa
                 break
 
     # Clean Title
-    first_line = (caption or filename or "MBBS Lecture").strip().splitlines()[0]
+    first_line = (caption.strip() or filename.strip() or "MBBS Lecture").splitlines()[0]
     clean_title = re.sub(r"#[A-Za-z0-9_]+", "", first_line).strip(" -|") or (filename or "MBBS Study Material")
     clean_title = clean_title[:240]
 

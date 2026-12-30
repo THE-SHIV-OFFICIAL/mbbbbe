@@ -11,6 +11,8 @@ from bot.config import (
     BOT_TOKEN, API_ID, API_HASH, API_BASE_URL, API_SECRET_KEY,
     OWNER_ID, SUPPORT_CHANNEL_URL, OWNER_URL
 )
+from bot.transport import request
+from bot.config import INTERNAL_API_URL
 from bot.parser import parse_metadata
 
 from pathlib import Path
@@ -91,7 +93,7 @@ async def cmd_start(_, message: Message):
 @app.on_message(filters.command("stats"))
 async def cmd_stats(_, message: Message):
     async with httpx.AsyncClient(timeout=10.0) as client:
-        r = await client.get(f"{API_BASE_URL}/api/stats")
+        r = await client.get(f"{INTERNAL_API_URL}/api/stats")
         if r.status_code != 200:
             await message.reply_text("Unable to reach BETA API right now.")
             return
@@ -113,7 +115,7 @@ async def cmd_search(_, message: Message):
         return
     query = " ".join(message.command[1:])
     async with httpx.AsyncClient(timeout=10.0) as client:
-        r = await client.get(f"{API_BASE_URL}/api/media", params={"q": query, "limit": 8})
+        r = await client.get(f"{INTERNAL_API_URL}/api/media", params={"q": query, "limit": 8})
         items = r.json() if r.status_code == 200 else []
     if not items:
         await message.reply_text(f"No lectures or notes found for `{query}`.")
@@ -137,7 +139,7 @@ async def cmd_broadcast(_, message: Message):
     msg_text = message.text.split(None, 1)[1].strip()
     async with httpx.AsyncClient(timeout=10.0) as client:
         r = await client.post(
-            f"{API_BASE_URL}/api/broadcast",
+            f"{INTERNAL_API_URL}/api/broadcast",
             headers={"X-API-Key": API_SECRET_KEY},
             json={"title": "Announcement from BETA Team", "message": msg_text, "notif_type": "broadcast"},
         )
@@ -212,7 +214,7 @@ async def cmd_upload(_, message: Message):
 
     async with httpx.AsyncClient(timeout=15.0) as client:
         r = await client.post(
-            f"{API_BASE_URL}/api/index",
+            f"{INTERNAL_API_URL}/api/index",
             headers={"X-API-Key": API_SECRET_KEY},
             json=payload,
         )
@@ -235,7 +237,7 @@ async def cmd_addchannel(_, message: Message):
     default_subject = message.command[3] if len(message.command) > 3 else "Anatomy"
     async with httpx.AsyncClient(timeout=10.0) as client:
         r = await client.post(
-            f"{API_BASE_URL}/api/channels",
+            f"{INTERNAL_API_URL}/api/channels",
             headers={"X-API-Key": API_SECRET_KEY},
             json={"channel_id": channel_id, "default_year": default_year, "default_subject": default_subject},
         )
@@ -253,15 +255,20 @@ async def cmd_manualindex(_, message: Message):
     if len(message.command) < 2:
         await message.reply_text("Usage: `/manualindex -1001234567890 [start_msg_id=0] [end_msg_id=0]`")
         return
+    if len(message.command) > 4 or any(not n.isdecimal() for n in message.command[2:]):
+        return await message.reply_text("Use numeric start and end message IDs.")
     channel_id = message.command[1]
     start_id = int(message.command[2]) if len(message.command) > 2 and message.command[2].isdigit() else 0
     end_id = int(message.command[3]) if len(message.command) > 3 and message.command[3].isdigit() else 0
-    async with httpx.AsyncClient(timeout=10.0) as client:
-        r = await client.post(
-            f"{API_BASE_URL}/api/index-jobs",
-            headers={"X-API-Key": API_SECRET_KEY},
-            json={"channel_id": channel_id, "start_msg_id": start_id, "end_msg_id": end_id},
-        )
+    try:
+        async with httpx.AsyncClient(timeout=15) as client:
+            r = await request(client, "POST", f"{INTERNAL_API_URL}/api/index-jobs",
+                headers={"X-API-Key": API_SECRET_KEY},
+                json={"channel_id": channel_id, "start_msg_id": start_id, "end_msg_id": end_id})
+    except httpx.TransportError:
+        return await message.reply_text("Index API unreachable. Check INTERNAL_API_URL and worker logs.")
+    if r.status_code == 429:
+        return await message.reply_text("Index API busy. Retry after " + r.headers.get("Retry-After","60 seconds") + ".")
     if r.status_code == 200:
         d = r.json()
         await message.reply_text(

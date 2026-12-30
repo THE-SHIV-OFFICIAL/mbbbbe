@@ -11,8 +11,18 @@ import sys
 
 
 def main():
+    from dotenv import load_dotenv
+    from prepare_assets import restore
+    load_dotenv()
+    restore()
     procs = []
     run_bots = os.getenv("RUN_BOTS_IN_WEB", "true").lower() == "true"
+
+    if run_bots:
+        os.environ.setdefault("INTERNAL_API_URL", "http://127.0.0.1:" + os.getenv("PORT", "8080"))
+    if os.getenv("API_SECRET_KEY", "").strip() in ("", "change-this-to-a-long-random-secret"):
+        import secrets
+        os.environ["API_SECRET_KEY"] = secrets.token_urlsafe(32)
 
     if run_bots:
         if os.getenv("BOT_TOKEN", "").strip():

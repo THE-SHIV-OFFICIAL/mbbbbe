@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <style name="Theme.BETA" parent="Theme.MaterialComponents.DayNight.NoActionBar">
+    <style name="Theme.BETA" parent="android:style/Theme.Material.NoActionBar">
         <item name="android:windowBackground">#060911</item>
         <item name="android:statusBarColor">#060911</item>
         <item name="android:navigationBarColor">#060911</item>

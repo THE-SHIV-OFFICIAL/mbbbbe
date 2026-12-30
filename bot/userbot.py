@@ -18,6 +18,8 @@ from bot.config import (
     API_ID, API_HASH, SESSION_STRING, SOURCE_CHANNEL_ID,
     API_BASE_URL, API_SECRET_KEY, AUTO_INDEX_ENABLED
 )
+from bot.transport import request
+from bot.config import INTERNAL_API_URL
 from bot.parser import parse_metadata
 
 if not (API_ID and API_HASH and SESSION_STRING):
@@ -61,7 +63,7 @@ async def send_index_logger(payload: dict, api_result: dict):
     except Exception:
         pass
 
-async def push_to_api(message: Message) -> dict:
+async def push_to_api(message: Message, notify=True) -> dict:
     """Extract metadata from a Telegram channel post and index it via API."""
     media_type = None
     filename = ""
@@ -80,6 +82,11 @@ async def push_to_api(message: Message) -> dict:
         filename = message.document.file_name or "notes.pdf"
         file_id = message.document.file_id
         file_size_mb = f"{(message.document.file_size or 0) / (1024 * 1024):.1f} MB"
+    elif message.document and (message.document.mime_type or "").startswith(("video/", "image/")):
+        doc = message.document
+        media_type = "video" if doc.mime_type.startswith("video/") else "photo"
+        filename, file_id = doc.file_name or "", doc.file_id
+        file_size_mb = f"{(doc.file_size or 0) / 1048576:.1f} MB"
     elif message.photo:
         media_type = "photo"
         file_id = message.photo.file_id
@@ -112,13 +119,15 @@ async def push_to_api(message: Message) -> dict:
     }
 
     async with httpx.AsyncClient(timeout=15.0) as client:
-        resp = await client.post(
-            f"{API_BASE_URL}/api/index",
+        resp = await request(client, "POST",
+            f"{INTERNAL_API_URL}/api/index",
             headers={"X-API-Key": API_SECRET_KEY},
             json=payload,
         )
         res = resp.json() if resp.status_code < 400 else {"status": "error", "code": resp.status_code, "body": resp.text}
-        await send_index_logger(payload, res)
+        if notify:
+            await send_index_logger(payload, res)
+        res["media_type"] = media_type
         return res
 
 
@@ -202,21 +211,21 @@ async def run_manual_index_job(job: dict):
     indexed = skipped = 0
     counts = {"video": 0, "pdf": 0, "photo": 0}
 
-     try:
-        await ensure_peer_cached(chat_id)   
+    try:
+        await ensure_peer_cached(chat_id)
         async for msg in userbot.get_chat_history(chat_id):
             if end_id and msg.id > end_id:
                 continue
             if msg.id < start_id:
                 break
             if msg.video or msg.document or msg.photo:
-                res = await push_to_api(msg)
+                res = await push_to_api(msg, notify=False)
+                if res.get("status") == "error":
+                    raise RuntimeError(f"Index API HTTP {res.get('code')} at message {msg.id}")
                 st = str(res.get("status", ""))
                 if "indexed" in st:
                     indexed += 1
-                    if msg.video: counts["video"] += 1
-                    elif msg.document: counts["pdf"] += 1
-                    elif msg.photo: counts["photo"] += 1
+                    counts[res["media_type"]] += 1
                 else:
                     skipped += 1
         final_status = "done"
@@ -224,11 +233,12 @@ async def run_manual_index_job(job: dict):
         final_status = f"failed: {exc}"
 
     async with httpx.AsyncClient(timeout=10.0) as client:
-        await client.post(
-            f"{API_BASE_URL}/api/index-jobs/{job['id']}/finish",
+        finished = await request(client, "POST",
+            f"{INTERNAL_API_URL}/api/index-jobs/{job['id']}/finish",
             headers={"X-API-Key": API_SECRET_KEY},
             params={"indexed": indexed, "skipped": skipped, "status": "done" if final_status == "done" else "failed"},
         )
+        finished.raise_for_status()
 
     bot_token = os.getenv("BOT_TOKEN", "").strip()
     log_gid = os.getenv("LOGGER_GROUP_ID", "").strip()
@@ -255,13 +265,14 @@ async def poll_manual_jobs():
     while True:
         try:
             async with httpx.AsyncClient(timeout=10.0) as client:
-                r = await client.get(f"{API_BASE_URL}/api/index-jobs/pending", headers={"X-API-Key": API_SECRET_KEY})
-                jobs = r.json() if r.status_code == 200 else []
+                r = await request(client, "GET", f"{INTERNAL_API_URL}/api/index-jobs/pending", headers={"X-API-Key": API_SECRET_KEY})
+                r.raise_for_status()
+                jobs = r.json()
             for job in jobs:
                 await run_manual_index_job(job)
-        except Exception:
-            pass
-        await asyncio.sleep(10)
+        except Exception as exc:
+            print(f"[INDEX POLL] {exc}", flush=True)
+        await asyncio.sleep(15)
 
 
 async def run_all():
@@ -284,7 +295,7 @@ async def run_all():
 if __name__ == "__main__":
     if len(sys.argv) > 1 and sys.argv[1] == "--backfill":
         lim = int(sys.argv[2]) if len(sys.argv) > 2 else 200
-        asyncio.run(backfill(lim))
+        userbot.run(backfill(lim))
     else:
         print(f"BETA Userbot Auto-Indexer listening on {TARGET_CHANNEL} -> {API_BASE_URL}", flush=True)
-        asyncio.run(run_all())
+        userbot.run(run_all())
