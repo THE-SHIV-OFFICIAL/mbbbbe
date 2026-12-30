@@ -1,0 +1,11 @@
+.git
+.env
+.env.*
+*.session*
+*.jks
+*.keystore
+*.idsig
+**/__pycache__
+data/
+downloads/*.apk
+app/assets/*.glb

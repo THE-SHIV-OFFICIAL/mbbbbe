@@ -6,6 +6,8 @@ services:
     container_name: beta-mbbs-api
     restart: unless-stopped
     env_file: .env
+    environment:
+      - RUN_BOTS_IN_WEB=false
     ports:
       - "${PORT:-8000}:8000"
     volumes:

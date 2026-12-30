@@ -12,6 +12,17 @@ A complete, **free-for-all**, dark-mode **MBBS Study Ecosystem** with:
 
 ---
 
+## MongoDB media storage
+
+Use a private Railway variable named `MONGO_URI` with a MongoDB connection string and set `MONGO_DB_NAME=MBBS`. Use a database user with read/write access to MBBS. Keep credentials out of Git, Android assets and client JS. Separate bot and API services need matching Mongo settings, a shared random `API_SECRET_KEY`, and the same `OWNER_ID` and `STREAM_CHANNEL_IDS`. The unified Railway launcher shares its environment automatically.
+
+1. Check free storage and transfer allowance before archiving large channels. Full files consume approximately their total size plus database overhead. Only publish content you have permission to share. For private channels explicitly approved for public playback, set `STREAM_CHANNEL_IDS` to the comma-separated numeric IDs. Protected posts are excluded from copying.
+2. Run `/manualindex <channel_id> 0` to include older posts. Repeating the scan queues missing copies even when the SQL catalog already contains the post. The API saves the post in `MBBS.media_items` and updates the SQL search cache. On startup MongoDB repopulates missing entries. MongoDB failure returns an error during indexing when configured.
+3. The userbot copies supported attachments in the background into `media.files` and `media.chunks` using GridFS. The owner bot processes explicit `/upload` requests. A completed scan counts catalog entries. Run `/archive` to see actual file counts or call `GET /api/archive/status` with the X-API-Key header. Check permissions or capacity for blocked or failed items before rescanning.
+4. Existing web and Android players stream ready copies via the API with HTTP byte ranges. During copying the embedded Telegram client can serve authorized channel posts. Published copies persist independently of the original Telegram post. Removing a private channel from the allowlist blocks playback of its private copies.
+
+For integration tests run a disposable local MongoDB server on 127.0.0.1 port 27037 and run `BETA_TEST_MONGO=1 python -m pytest -q tests`. The test creates and removes its own random test database.
+
 ## Quick Local Run
 
 ```bash

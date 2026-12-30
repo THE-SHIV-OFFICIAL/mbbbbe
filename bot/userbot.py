@@ -253,7 +253,16 @@ async def run_manual_index_job(job: dict):
 
 
 async def poll_manual_jobs():
-    """Polls API for /manualindex jobs triggered from the Telegram bot."""
+    from api.mongo_sync import archive_worker
+    archive = asyncio.create_task(archive_worker(userbot, "telegram_userbot"))
+    try:
+        await poll_jobs()
+    finally:
+        archive.cancel()
+        await asyncio.gather(archive, return_exceptions=True)
+
+
+async def poll_jobs():
     while True:
         try:
             async with httpx.AsyncClient(timeout=10.0) as client:

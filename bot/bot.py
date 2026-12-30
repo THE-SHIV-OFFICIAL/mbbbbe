@@ -1,3 +1,4 @@
+import asyncio
 import secrets
 """BETA MBBS Telegram Bot — Search, Stats, /upload Notes, /broadcast to App & Owner Controls."""
 import httpx
@@ -73,6 +74,7 @@ async def cmd_start(_, message: Message):
         "• `/upload [year] [subject] [chapter]` — Reply to file to publish\n"
         "• `/broadcast <msg>` — Send live popup inside BETA App\n"
         "• `/manualindex <channel_id> 0` — Full channel index\n"
+        "• `/archive` — MongoDB file copy status\n"
         "• `/genkey` — Generate new `SHIV_` API key\n"
         "• `/addchannel` — Register source channel"
     )
@@ -169,8 +171,15 @@ async def cmd_upload(_, message: Message):
         duration_sec = target.video.duration or 0
         file_size_mb = f"{(target.video.file_size or 0) / (1024 * 1024):.1f} MB"
     elif target.document:
-        media_type = "pdf" if (target.document.file_name or "").lower().endswith(".pdf") or target.document.mime_type == "application/pdf" else "pdf"
-        filename = target.document.file_name or "notes.pdf"
+        mime = (target.document.mime_type or "").lower()
+        filename = target.document.file_name or ""
+        if mime == "application/pdf" or filename.lower().endswith(".pdf"):
+            media_type = "pdf"
+        elif mime.startswith(("image/", "video/")):
+            media_type = "photo" if mime.startswith("image/") else "video"
+        else:
+            await message.reply_text("Only PDF, image or video documents are supported.")
+            return
         file_id = target.document.file_id
         file_size_mb = f"{(target.document.file_size or 0) / (1024 * 1024):.1f} MB"
     elif target.photo:
@@ -218,10 +227,34 @@ async def cmd_upload(_, message: Message):
             headers={"X-API-Key": API_SECRET_KEY},
             json=payload,
         )
-    await message.reply_text(
-        f"**Uploaded & App Users Notified!**\n"
-        f"• Title: `{title}`\n• Year `{year}` • {subject} • {chapter}\n• Response: `{r.json()}`"
-    )
+    if not r.is_success:
+        await message.reply_text(f"Upload failed · API {r.status_code}")
+        return
+    result = r.json()
+    await message.reply_text(f"{result['status']} · {title}\nYear {year} · {subject} · {chapter}\n"
+                             + ("Mongo catalog saved · /archive for file status" if result.get("mongo")
+                                else "MongoDB disabled"))
+
+
+@app.on_message(filters.command("archive"))
+async def cmd_archive(_, message: Message):
+    if not message.from_user or not is_owner(message.from_user.id):
+        return
+    async with httpx.AsyncClient(timeout=15) as client:
+        try:
+            response = await client.get(f"{INTERNAL_API_URL}/api/archive/status",
+                                        headers={"X-API-Key": API_SECRET_KEY})
+            response.raise_for_status()
+            data = response.json()
+        except httpx.HTTPError:
+            await message.reply_text("Archive status unavailable. Check API and MongoDB.")
+            return
+    if not data.get("enabled"):
+        await message.reply_text("MongoDB disabled. Configure MONGO_URI.")
+        return
+    counts = data["counts"]
+    await message.reply_text("MongoDB · file copies\n" + "\n".join(
+        f"{k}: {counts.get(k, 0)}" for k in ("queued","copying","ready","blocked","failed","metadata_only")))
 
 
 @app.on_message(filters.command("addchannel"))
@@ -298,6 +331,19 @@ async def cmd_genkey(_, message: Message):
     )
 
 
+async def run_bot():
+    from pyrogram import idle
+    from api.mongo_sync import archive_worker
+    await app.start()
+    worker = asyncio.create_task(archive_worker(app, "bot_upload"))
+    try:
+        await idle()
+    finally:
+        worker.cancel()
+        await asyncio.gather(worker, return_exceptions=True)
+        await app.stop()
+
+
 if __name__ == "__main__":
     print("[BOT] BETA MBBS Bot starting with Pyrogram (in_memory=True)...", flush=True)
-    app.run()
+    app.run(run_bot())

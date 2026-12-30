@@ -2,6 +2,7 @@ import os
 import asyncio
 import logging
 from fastapi import Request
+from api import mongo_sync
 from api.stream import indexed_post, stream_post, telegram_link
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy.exc import IntegrityError
@@ -80,8 +81,20 @@ def init_db_and_seed():
 
 
 @app.on_event("startup")
-def on_startup():
+async def on_startup():
     init_db_and_seed()
+    if mongo_sync.configured():
+        app.state.restore = asyncio.create_task(restore_mongo())
+
+
+async def restore_mongo():
+    while True:
+        try:
+            await asyncio.to_thread(mongo_sync.restore_catalog, SessionLocal, IndexPayload, MediaItem)
+            return
+        except Exception as exc:
+            logging.warning("Mongo catalog unavailable (%s), retrying", type(exc).__name__)
+            await asyncio.sleep(30)
 
 
 async def embedded_indexer():
@@ -120,6 +133,10 @@ async def start_indexer():
 
 @app.on_event("shutdown")
 async def stop_indexer():
+    restore = getattr(app.state, "restore", None)
+    if restore and not restore.done():
+        restore.cancel()
+        await asyncio.gather(restore, return_exceptions=True)
     task = getattr(app.state, "indexer", None)
     if task:
         task.cancel()
@@ -272,14 +289,17 @@ def list_media(
     domain = os.getenv("RAILWAY_PUBLIC_DOMAIN")
     origin = (os.getenv("PUBLIC_APP_URL") or (f"https://{domain}" if domain else None)
               or os.getenv("API_BASE_URL") or str(request.base_url)).rstrip("/")
+    def stored(row):
+        return bool(indexed_post(row) or (mongo_sync.configured() and row.source == "bot_upload"
+                    and row.tg_message_id and telegram_link(row.file_url)))
     def playable(row):
-        return f"{origin}/api/stream/{row.id}" if indexed_post(row) else row.file_url
+        return f"{origin}/api/stream/{row.id}" if stored(row) else row.file_url
 
     return [
         {
             "id": i.id, "title": i.title, "description": i.description, "media_type": i.media_type,
-            "year": i.year, "subject": i.subject, "chapter": i.chapter, "file_url": playable(i), "telegram_post": bool(indexed_post(i)), "demo": i.source == "seed_demo",
-            "notes_pdf_url": playable(i) if i.media_type == "pdf" and indexed_post(i) else i.notes_pdf_url, "quality_options": i.quality_options.split(",") if i.quality_options else ["720p"],
+            "year": i.year, "subject": i.subject, "chapter": i.chapter, "file_url": playable(i), "telegram_post": stored(i), "demo": i.source == "seed_demo",
+            "notes_pdf_url": playable(i) if i.media_type == "pdf" and stored(i) else i.notes_pdf_url, "quality_options": i.quality_options.split(",") if i.quality_options else ["720p"],
             "duration_sec": i.duration_sec, "file_size_mb": i.file_size_mb, "views": i.views, "downloads": i.downloads,
         }
         for i in items
@@ -303,13 +323,18 @@ def track_media(item_id: int, action: str = Query("view", pattern="^(view|downlo
 
 @app.post("/api/index", dependencies=[Depends(verify_api_key)])
 def auto_index_media(payload: IndexPayload, db: Session = Depends(get_db)):
+    try:
+        saved = mongo_sync.save_index(payload.model_dump())
+    except Exception as exc:
+        logging.warning("Mongo write unavailable (%s)", type(exc).__name__)
+        raise HTTPException(503, "MongoDB catalog unavailable", headers={"Retry-After": "5"}) from None
     if payload.tg_channel_id and payload.tg_message_id is not None:
         existing = db.query(MediaItem).filter(
             MediaItem.tg_channel_id == payload.tg_channel_id,
             MediaItem.tg_message_id == payload.tg_message_id,
         ).first()
         if existing:
-            return {"status": "duplicate_skipped", "id": existing.id, "title": existing.title}
+            return {"mongo": saved, "status": "duplicate_skipped", "id": existing.id, "title": existing.title}
 
     record = MediaItem(**payload.model_dump())
     db.add(record)
@@ -328,10 +353,10 @@ def auto_index_media(payload: IndexPayload, db: Session = Depends(get_db)):
         existing = db.query(MediaItem).filter_by(tg_channel_id=payload.tg_channel_id,
                                                  tg_message_id=payload.tg_message_id).first()
         if existing:
-            return {"status": "duplicate_skipped", "id": existing.id}
+            return {"mongo": saved, "status": "duplicate_skipped", "id": existing.id}
         raise
     db.refresh(record)
-    return {"status": "indexed_and_notified", "id": record.id, "year": record.year, "subject": record.subject, "chapter": record.chapter}
+    return {"mongo": saved, "status": "indexed_and_notified", "id": record.id, "year": record.year, "subject": record.subject, "chapter": record.chapter}
 
 
 # ── Broadcast & App Notifications ─────────────────────────────────────────────
@@ -576,6 +601,28 @@ def finish_index_job(job_id: int, indexed: int = 0, skipped: int = 0, status: st
 
 
 
+@app.get("/api/archive/status", dependencies=[Depends(verify_api_key)])
+def archive_status():
+    if not mongo_sync.configured():
+        return {"enabled": False}
+    try:
+        return {"enabled": True, "counts": mongo_sync.archive_status()}
+    except Exception:
+        raise HTTPException(503, "MongoDB unavailable") from None
+
+
+async def serve_media(request, item, download=False):
+    try:
+        archived = await asyncio.to_thread(mongo_sync.archived_response, request, item, download)
+        if archived is not None:
+            return archived
+    except HTTPException:
+        raise
+    except Exception as exc:
+        logging.warning("GridFS unavailable (%s)", type(exc).__name__)
+    return await stream_post(request, item, download=download)
+
+
 @app.api_route("/api/stream/{item_id}", methods=["GET", "HEAD"])
 async def web_stream(request: Request, item_id: int, db: Session = Depends(get_db)):
     item = db.get(MediaItem, item_id)
@@ -583,7 +630,7 @@ async def web_stream(request: Request, item_id: int, db: Session = Depends(get_d
         raise HTTPException(404, "Unknown lecture")
     db.expunge(item)
     db.close()
-    return await stream_post(request, item)
+    return await serve_media(request, item)
 
 
 @app.get("/api/download/{item_id}")
@@ -610,7 +657,7 @@ async def download_media_item(request: Request, item_id: int, kind: str = Query(
             raise HTTPException(404, "No separate notes attached")
         db.expunge(item)
         db.close()
-        return await stream_post(request, item, download=True)
+        return await serve_media(request, item, download=True)
 
     safe_title = re.sub(r"[^A-Za-z0-9._-]+", "_", (item.title or f"BETA_item_{item.id}")).strip("_")[:80]
     ext = default_ext
