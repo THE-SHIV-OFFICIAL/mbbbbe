@@ -1,0 +1,14 @@
+{
+  "engine": "MotionMaxxing v1.0",
+  "camera_presets": {
+    "hero_orbit": { "elevation_deg": 18, "azimuth_speed": 0.35, "dolly_zoom": 1.0, "easing": "cubic-bezier(0.22,1,0.36,1)" },
+    "closeup_xray": { "elevation_deg": 8, "zoom_threshold": 1.35, "fade_outer_shell": true, "duration_ms": 650 },
+    "dorsal_sweep": { "elevation_deg": -10, "azimuth_speed": 0.2, "dolly_zoom": 1.15, "easing": "ease-in-out" }
+  },
+  "organ_motion": {
+    "heart_bpm": 72,
+    "lungs_rpm": 14,
+    "synapse_pulse_hz": 2.4,
+    "cilia_wave_hz": 3.8
+  }
+}

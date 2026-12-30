@@ -1,0 +1,36 @@
+{
+  "engine": "Shotcraft LookDev v1.0",
+  "renderer": {
+    "tone_mapping": "ACESFilmicToneMapping",
+    "tone_mapping_exposure": 1.12,
+    "color_space": "SRGBColorSpace"
+  },
+  "emissive_bloom": {
+    "enabled": true,
+    "strength": 0.65,
+    "radius": 0.45,
+    "threshold": 0.28,
+    "accent_cyan": "#00e5ff",
+    "accent_violet": "#9d4edd",
+    "artery_glow": "#ff3b5c",
+    "vein_glow": "#3b82f6"
+  },
+  "pbr_textures": {
+    "muscle_roughness": 0.34,
+    "muscle_metalness": 0.08,
+    "bone_roughness": 0.62,
+    "bone_metalness": 0.04,
+    "clearcoat_wetness": 0.72
+  },
+  "planar_reflections": {
+    "enabled": true,
+    "floor_opacity": 0.24,
+    "roughness": 0.18,
+    "grid_color": "#0e293d"
+  },
+  "color_grading": {
+    "contrast": 1.08,
+    "saturation": 1.14,
+    "vignette": 0.32
+  }
+}

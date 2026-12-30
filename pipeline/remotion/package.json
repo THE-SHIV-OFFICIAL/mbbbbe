@@ -1,0 +1,14 @@
+{
+  "name": "beta-mbbs-remotion",
+  "version": "1.0.0",
+  "description": "Remotion split-screen MBBS lecture video renderer for BETA Study App",
+  "scripts": {
+    "start": "remotion studio",
+    "build": "remotion render BetaLecture out/lecture.mp4"
+  },
+  "dependencies": {
+    "react": "^18.2.0",
+    "react-dom": "^18.2.0",
+    "remotion": "^4.0.0"
+  }
+}

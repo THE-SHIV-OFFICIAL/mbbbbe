@@ -1,0 +1,264 @@
+"""
+BETA MBBS Userbot Auto-Indexer (Pyrogram)
+Monitors SOURCE_CHANNEL_ID in real-time and pushes every video, PDF note,
+and diagram photo directly into the BETA Backend API (year & chapter wise).
+Run with: python -m bot.userbot
+"""
+import asyncio
+import sys
+import httpx
+from pyrogram import Client, filters
+from pyrogram.types import Message
+
+import os
+from bot.config import (
+    API_ID, API_HASH, SESSION_STRING, SOURCE_CHANNEL_ID,
+    API_BASE_URL, API_SECRET_KEY, AUTO_INDEX_ENABLED
+)
+from bot.parser import parse_metadata
+
+if not (API_ID and API_HASH and SESSION_STRING):
+    raise SystemExit("API_ID, API_HASH, and SESSION_STRING are required to run the userbot auto-indexer.")
+
+TARGET_CHANNEL = int(SOURCE_CHANNEL_ID) if SOURCE_CHANNEL_ID.lstrip("-").isdigit() else SOURCE_CHANNEL_ID
+
+userbot = Client(
+    "beta_mbbs_userbot",
+    api_id=API_ID,
+    api_hash=API_HASH,
+    session_string=SESSION_STRING,
+)
+
+
+
+async def send_index_logger(payload: dict, api_result: dict):
+    """Send confirmation to Telegram Logger Group for every auto-indexed post."""
+    bot_token = os.getenv("BOT_TOKEN", "").strip()
+    log_gid = os.getenv("LOGGER_GROUP_ID", "").strip()
+    if not (bot_token and log_gid):
+        return
+    status = api_result.get("status", "unknown")
+    msg_text = (
+        f"<b>BETA AUTO-INDEX LOG</b>\n"
+        f"<b>Status:</b> {status}\n"
+        f"<b>Title:</b> {payload.get('title')}\n"
+        f"<b>Type:</b> {payload.get('media_type', '').upper()} ({payload.get('file_size_mb', '')})\n"
+        f"<b>Year / Subject:</b> Year {payload.get('year')} • {payload.get('subject')}\n"
+        f"<b>Chapter:</b> {payload.get('chapter')}\n"
+        f"<b>TG Msg ID:</b> <code>{payload.get('tg_message_id')}</code>\n"
+        f"<b>Link:</b> {payload.get('file_url')}"
+    )
+    try:
+        async with httpx.AsyncClient(timeout=8.0) as client:
+            await client.post(
+                f"https://api.telegram.org/bot{bot_token}/sendMessage",
+                json={"chat_id": log_gid, "text": msg_text, "parse_mode": "HTML", "disable_web_page_preview": True},
+            )
+    except Exception:
+        pass
+
+async def push_to_api(message: Message) -> dict:
+    """Extract metadata from a Telegram channel post and index it via API."""
+    media_type = None
+    filename = ""
+    file_id = ""
+    duration_sec = 0
+    file_size_mb = ""
+
+    if message.video:
+        media_type = "video"
+        filename = message.video.file_name or ""
+        file_id = message.video.file_id
+        duration_sec = message.video.duration or 0
+        file_size_mb = f"{(message.video.file_size or 0) / (1024 * 1024):.1f} MB"
+    elif message.document and (message.document.mime_type == "application/pdf" or (message.document.file_name or "").lower().endswith(".pdf")):
+        media_type = "pdf"
+        filename = message.document.file_name or "notes.pdf"
+        file_id = message.document.file_id
+        file_size_mb = f"{(message.document.file_size or 0) / (1024 * 1024):.1f} MB"
+    elif message.photo:
+        media_type = "photo"
+        file_id = message.photo.file_id
+        file_size_mb = f"{(message.photo.file_size or 0) / (1024 * 1024):.2f} MB"
+    else:
+        return {"status": "skipped_unsupported"}
+
+    caption = message.caption or ""
+    year, subject, chapter, title = parse_metadata(caption, filename=filename)
+
+    # Link format: direct Telegram link fallback (or replace with your CDN / file streamer URL)
+    chat_ref = str(message.chat.username) if message.chat.username else str(message.chat.id).replace("-100", "")
+    file_url = f"https://t.me/{chat_ref}/{message.id}" if message.chat.username else f"https://t.me/c/{chat_ref}/{message.id}"
+
+    payload = {
+        "title": title,
+        "description": caption[:1000],
+        "media_type": media_type,
+        "year": year,
+        "subject": subject,
+        "chapter": chapter,
+        "file_url": file_url,
+        "notes_pdf_url": file_url if media_type == "pdf" else "",
+        "duration_sec": duration_sec,
+        "file_size_mb": file_size_mb,
+        "tg_channel_id": str(message.chat.id),
+        "tg_message_id": message.id,
+        "tg_file_id": file_id,
+        "source": "telegram_userbot",
+    }
+
+    async with httpx.AsyncClient(timeout=15.0) as client:
+        resp = await client.post(
+            f"{API_BASE_URL}/api/index",
+            headers={"X-API-Key": API_SECRET_KEY},
+            json=payload,
+        )
+        res = resp.json() if resp.status_code < 400 else {"status": "error", "code": resp.status_code, "body": resp.text}
+        await send_index_logger(payload, res)
+        return res
+
+
+@userbot.on_message(filters.chat(TARGET_CHANNEL) & (filters.video | filters.document | filters.photo))
+async def on_new_channel_post(_, message: Message):
+    if not AUTO_INDEX_ENABLED:
+        return
+    result = await push_to_api(message)
+    print(f"[AUTO-INDEX] msg={message.id} -> {result}")
+
+
+async def backfill(limit: int = 200):
+    """Manually backfill latest `limit` messages from SOURCE_CHANNEL_ID."""
+    async with userbot:
+        count = 0
+        async for msg in userbot.get_chat_history(TARGET_CHANNEL, limit=limit):
+            if msg.video or msg.document or msg.photo:
+                res = await push_to_api(msg)
+                print(f"[BACKFILL] msg={msg.id} -> {res}")
+                count += 1
+        print(f"[BACKFILL DONE] Processed {count} media posts.")
+
+
+
+
+
+
+@userbot.on_message(filters.command("join") & (filters.me | filters.user(int(os.getenv("OWNER_ID", "0") or 0))))
+async def cmd_join_chat(_, message: Message):
+    """Owner sends /join <invite link or @username> to join a channel/group with the Userbot."""
+    if len(message.command) < 2:
+        await message.reply_text("Usage: `/join https://t.me/+inviteLink` or `/join @channel_username`")
+        return
+    target = message.command[1].strip()
+    try:
+        chat = await userbot.join_chat(target)
+        uname = f"@{chat.username}" if chat.username else "Private (No public username)"
+        reply = (
+            f"**Successfully Joined!**\n"
+            f"• **Name:** {chat.title}\n"
+            f"• **Username:** {uname}\n"
+            f"• **Chat ID:** `{chat.id}`\n\n"
+            f"Use `/manualindex {chat.id} 0` to index all existing posts."
+        )
+        await message.reply_text(reply)
+        bot_token = os.getenv("BOT_TOKEN", "").strip()
+        log_gid = os.getenv("LOGGER_GROUP_ID", "").strip()
+        if bot_token and log_gid:
+            async with httpx.AsyncClient(timeout=8.0) as client:
+                await client.post(
+                    f"https://api.telegram.org/bot{bot_token}/sendMessage",
+                    json={
+                        "chat_id": log_gid,
+                        "text": f"<b>USERBOT JOINED CHAT</b>\n<b>Name:</b> {chat.title}\n<b>Username:</b> {uname}\n<b>Chat ID:</b> <code>{chat.id}</code>",
+                        "parse_mode": "HTML",
+                    },
+                )
+    except Exception as exc:
+        await message.reply_text(f"Failed to join `{target}`: `{exc}`")
+
+
+async def run_manual_index_job(job: dict):
+    """Walks channel history from start_msg_id (0=oldest) to latest and logs final summary."""
+    cid_raw = str(job["channel_id"])
+    chat_id = int(cid_raw) if cid_raw.lstrip("-").isdigit() else cid_raw
+    start_id = int(job.get("start_msg_id") or 0)
+    end_id = int(job.get("end_msg_id") or 0)
+    indexed = skipped = 0
+    counts = {"video": 0, "pdf": 0, "photo": 0}
+
+    try:
+        async for msg in userbot.get_chat_history(chat_id):
+            if end_id and msg.id > end_id:
+                continue
+            if msg.id < start_id:
+                break
+            if msg.video or msg.document or msg.photo:
+                res = await push_to_api(msg)
+                st = str(res.get("status", ""))
+                if "indexed" in st:
+                    indexed += 1
+                    if msg.video: counts["video"] += 1
+                    elif msg.document: counts["pdf"] += 1
+                    elif msg.photo: counts["photo"] += 1
+                else:
+                    skipped += 1
+        final_status = "done"
+    except Exception as exc:
+        final_status = f"failed: {exc}"
+
+    async with httpx.AsyncClient(timeout=10.0) as client:
+        await client.post(
+            f"{API_BASE_URL}/api/index-jobs/{job['id']}/finish",
+            headers={"X-API-Key": API_SECRET_KEY},
+            params={"indexed": indexed, "skipped": skipped, "status": "done" if final_status == "done" else "failed"},
+        )
+
+    bot_token = os.getenv("BOT_TOKEN", "").strip()
+    log_gid = os.getenv("LOGGER_GROUP_ID", "").strip()
+    if bot_token and log_gid:
+        report = (
+            f"<b>MANUAL INDEX REPORT (Job #{job['id']})</b>\n"
+            f"<b>Channel:</b> <code>{cid_raw}</code>\n"
+            f"<b>Status:</b> {final_status}\n"
+            f"<b>Indexed:</b> {indexed} (Video: {counts['video']}, PDF: {counts['pdf']}, Photo: {counts['photo']})\n"
+            f"<b>Skipped/Duplicates:</b> {skipped}"
+        )
+        try:
+            async with httpx.AsyncClient(timeout=8.0) as client:
+                await client.post(
+                    f"https://api.telegram.org/bot{bot_token}/sendMessage",
+                    json={"chat_id": log_gid, "text": report, "parse_mode": "HTML"},
+                )
+        except Exception:
+            pass
+
+
+async def poll_manual_jobs():
+    """Polls API for /manualindex jobs triggered from the Telegram bot."""
+    while True:
+        try:
+            async with httpx.AsyncClient(timeout=10.0) as client:
+                r = await client.get(f"{API_BASE_URL}/api/index-jobs/pending", headers={"X-API-Key": API_SECRET_KEY})
+                jobs = r.json() if r.status_code == 200 else []
+            for job in jobs:
+                await run_manual_index_job(job)
+        except Exception:
+            pass
+        await asyncio.sleep(10)
+
+
+async def run_all():
+    await userbot.start()
+    print(f"BETA Userbot running: Auto-Index + Manual Index Poller -> {API_BASE_URL}")
+    asyncio.create_task(poll_manual_jobs())
+    from pyrogram import idle
+    await idle()
+    await userbot.stop()
+
+
+if __name__ == "__main__":
+    if len(sys.argv) > 1 and sys.argv[1] == "--backfill":
+        lim = int(sys.argv[2]) if len(sys.argv) > 2 else 200
+        asyncio.run(backfill(lim))
+    else:
+        print(f"BETA Userbot Auto-Indexer listening on {TARGET_CHANNEL} -> {API_BASE_URL}")
+        asyncio.run(run_all())

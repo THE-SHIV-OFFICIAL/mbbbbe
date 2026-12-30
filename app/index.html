@@ -1,0 +1,1026 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="theme-color" content="#060911" />
+  <link rel="manifest" href="/manifest.json" />
+  <title>BETA — MBBS Study Companion</title>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js">
+    // Hide ECG Loader once booted
+    function hideBetaLoader() {
+      const ld = document.getElementById("betaLoader");
+      if (ld) ld.classList.add("hide");
+    }
+    document.addEventListener("DOMContentLoaded", () => setTimeout(hideBetaLoader, 250));
+    setTimeout(hideBetaLoader, 900);
+
+    // Enhance Video Color Grading
+    function toggleEnhancePanel() {
+      document.getElementById("enhancePanel").classList.toggle("open");
+    }
+    function updateVideoFilter() {
+      const b = document.getElementById("slBright").value;
+      const c = document.getElementById("slContrast").value;
+      const s = document.getElementById("slSat").value;
+      document.getElementById("valBright").textContent = b + "%";
+      document.getElementById("valContrast").textContent = c + "%";
+      document.getElementById("valSat").textContent = s + "%";
+      document.getElementById("lectureVideo").style.filter = `brightness(${b}%) contrast(${c}%) saturate(${s}%)`;
+    }
+    function applyGradePreset(name, btn) {
+      document.querySelectorAll("#enhancePanel .lab-btn").forEach(x => x.classList.remove("active"));
+      if (btn) btn.classList.add("active");
+      const presets = {
+        default: [100, 100, 100],
+        cinema:  [98,  116, 118],
+        vivid:   [112, 112, 132],
+        night:   [88,  104, 82],
+      };
+      const [b, c, s] = presets[name] || presets.default;
+      document.getElementById("slBright").value = b;
+      document.getElementById("slContrast").value = c;
+      document.getElementById("slSat").value = s;
+      updateVideoFilter();
+    }
+
+  
+    // Remote Auto-Update Check (Old APK detects new version/website updates automatically)
+    const CURRENT_APK_CODE = 1;
+    async function checkAppUpdate() {
+      try {
+        const res = await fetch(`${API}/api/app-version?t=${Date.now()}`, { cache: "no-store" });
+        if (!res.ok) return;
+        const info = await res.json();
+        if (Number(info.version_code) > CURRENT_APK_CODE) {
+          const box = document.createElement("div");
+          box.className = "modal-backdrop open";
+          box.innerHTML = `<div class="modal-box">
+            <h2>Update Available (v${info.version_name})</h2>
+            <p>${info.release_notes}</p>
+            <a class="btn btn-primary" style="width:100%;margin-bottom:8px;" href="${info.apk_url}" target="_blank">Update Now</a>
+            ${info.force_update ? "" : `<button class="btn btn-outline" style="width:100%;" onclick="this.closest('.modal-backdrop').remove()">Later</button>`}
+          </div>`;
+          document.body.appendChild(box);
+        }
+      } catch (_) {}
+    }
+    setTimeout(checkAppUpdate, 1800);
+
+  </script>
+  <style>
+    :root {
+      --bg: #060911; --bg-2: #0c1220; --card: rgba(16, 24, 42, 0.80);
+      --border: rgba(0, 229, 255, 0.24); --border-soft: rgba(148, 163, 184, 0.14);
+      --text: #f1f5f9; --muted: #94a3b8;
+      --cyan: #00e5ff; --violet: #a855f7; --green: #10b981; --rose: #fb7185;
+      --glow: 0 0 24px rgba(0, 229, 255, 0.26);
+    }
+    body.light-mode {
+      --bg: #f1f5f9; --bg-2: #fff; --card: rgba(255,255,255,0.95);
+      --border: rgba(2,132,199,0.28); --border-soft: rgba(15,23,42,0.1);
+      --text: #0f172a; --muted: #475569; --glow: 0 4px 16px rgba(2,132,199,0.14);
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+    body {
+      background: radial-gradient(circle at 20% 0%, rgba(0,229,255,0.08), transparent 38%),
+                  radial-gradient(circle at 85% 12%, rgba(168,85,247,0.10), transparent 38%), var(--bg);
+      color: var(--text); font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+      min-height: 100vh; padding-bottom: 84px; overflow-x: hidden;
+    }
+
+    .topbar {
+      position: sticky; top: 0; z-index: 50; display: flex; align-items: center; justify-content: space-between;
+      padding: 12px 14px; background: rgba(6,9,17,0.90); backdrop-filter: blur(14px);
+      border-bottom: 1px solid var(--border-soft);
+    }
+    body.light-mode .topbar { background: rgba(255,255,255,0.94); }
+    .brand { display: flex; align-items: center; gap: 9px; }
+    .brand-logo {
+      width: 34px; height: 34px; border-radius: 10px;
+      background: linear-gradient(135deg, var(--cyan), var(--violet));
+      display: grid; place-items: center; font-weight: 900; font-size: 17px; color: #050811; box-shadow: var(--glow);
+    }
+    .brand-title { font-size: 18px; font-weight: 800; letter-spacing: 0.5px; }
+    .free-badge {
+      font-size: 9.5px; font-weight: 700; padding: 2px 7px; border-radius: 999px;
+      background: linear-gradient(90deg, rgba(0,229,255,0.16), rgba(168,85,247,0.20));
+      border: 1px solid var(--border); color: var(--cyan);
+    }
+    .top-actions { display: flex; align-items: center; gap: 7px; }
+    .icon-btn {
+      position: relative; background: var(--card); color: var(--text); border: 1px solid var(--border-soft);
+      border-radius: 10px; padding: 6px 9px; font-size: 12.5px; cursor: pointer;
+    }
+    .notif-dot {
+      position: absolute; top: -4px; right: -4px; background: var(--rose); color: #fff;
+      font-size: 9px; font-weight: 800; padding: 1px 5px; border-radius: 999px; display: none;
+    }
+
+    .container { max-width: 1060px; margin: 0 auto; padding: 16px; }
+    .view { display: none; animation: fadeIn 0.28s ease; }
+    .view.active { display: block; }
+    @keyframes fadeIn { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }
+    @keyframes shake { 0%,100% { transform: translateX(0); } 25% { transform: translateX(-6px); } 75% { transform: translateX(6px); } }
+    .shake { animation: shake 0.3s ease; }
+
+    /* Minimal Home */
+    .home-wrap {
+      min-height: 68vh; display: flex; flex-direction: column; justify-content: center; gap: 20px;
+      max-width: 620px; margin: 0 auto; text-align: center;
+    }
+    .home-emblem {
+      width: 72px; height: 72px; margin: 0 auto; border-radius: 22px;
+      background: linear-gradient(135deg, var(--cyan), var(--violet));
+      display: grid; place-items: center; font-size: 36px; font-weight: 900; color: #050811;
+      box-shadow: 0 0 38px rgba(0,229,255,0.40);
+    }
+    .home-wrap h1 { font-size: 27px; }
+    .home-wrap p { color: var(--muted); font-size: 14px; line-height: 1.6; }
+    .home-cta-row { display: flex; flex-wrap: wrap; gap: 10px; justify-content: center; }
+    .home-feature-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+    .mini-stat {
+      background: var(--card); border: 1px solid var(--border-soft); border-radius: 14px;
+      padding: 12px 8px; font-size: 11.5px; color: var(--muted);
+    }
+    .mini-stat strong { display: block; color: var(--text); font-size: 13.5px; margin-bottom: 2px; }
+
+    .section-title { font-size: 12.5px; font-weight: 700; letter-spacing: 0.7px; color: var(--muted); text-transform: uppercase; margin: 8px 0 12px; }
+    .search-box { display: flex; gap: 8px; margin-bottom: 12px; }
+    .search-input {
+      flex: 1; padding: 11px 13px; border-radius: 12px; background: var(--card);
+      border: 1px solid var(--border-soft); color: var(--text); font-size: 14px; outline: none;
+    }
+    .grid-3 { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; }
+    .grid-2 { display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px; }
+    .card {
+      background: var(--card); border: 1px solid var(--border-soft); border-radius: 16px;
+      padding: 15px; transition: 0.2s; cursor: pointer;
+    }
+    .card:hover { border-color: var(--cyan); box-shadow: var(--glow); }
+    .card h3 { font-size: 15px; margin-bottom: 4px; }
+    .card p { font-size: 12.5px; color: var(--muted); line-height: 1.45; }
+    .tag-row { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 9px; }
+    .tag {
+      font-size: 10.5px; font-weight: 600; padding: 2px 8px; border-radius: 6px;
+      background: rgba(0,229,255,0.12); color: var(--cyan); border: 1px solid rgba(0,229,255,0.22);
+    }
+    .tag.violet { background: rgba(168,85,247,0.14); color: #d8b4fe; border-color: rgba(168,85,247,0.3); }
+    .tag.green { background: rgba(16,185,129,0.14); color: #6ee7b7; border-color: rgba(16,185,129,0.3); }
+    .tag.rose { background: rgba(251,113,133,0.14); color: #fda4af; border-color: rgba(251,113,133,0.3); }
+
+    .pills { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 6px; margin-bottom: 12px; }
+    .pill {
+      white-space: nowrap; padding: 8px 13px; border-radius: 999px; font-size: 12px; font-weight: 600;
+      background: var(--card); border: 1px solid var(--border-soft); color: var(--muted); cursor: pointer;
+    }
+    .pill.active {
+      color: #050811; background: linear-gradient(90deg, var(--cyan), #38bdf8); border-color: transparent; box-shadow: var(--glow);
+    }
+
+    .btn {
+      display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+      padding: 10px 15px; border-radius: 12px; border: none; font-weight: 700; font-size: 13px; cursor: pointer; text-decoration: none;
+    }
+    .btn-primary { background: linear-gradient(90deg, var(--cyan), var(--violet)); color: #050811; box-shadow: var(--glow); }
+    .btn-outline { background: transparent; border: 1px solid var(--border); color: var(--text); }
+    .btn-danger { background: rgba(251,113,133,0.16); border: 1px solid rgba(251,113,133,0.4); color: #fda4af; padding: 5px 10px; font-size: 11px; }
+
+    /* MCQ Quiz Styles */
+    .progress-bar { width: 100%; height: 8px; border-radius: 999px; background: rgba(148,163,184,0.16); overflow: hidden; margin-bottom: 14px; }
+    .progress-fill { height: 100%; background: linear-gradient(90deg, var(--cyan), var(--violet)); transition: width 0.4s ease; }
+    .mcq-option {
+      width: 100%; text-align: left; padding: 13px 14px; margin-top: 9px; border-radius: 12px;
+      background: rgba(15,23,42,0.75); border: 1px solid var(--border-soft); color: var(--text);
+      font-size: 13.5px; cursor: pointer; transition: 0.2s;
+    }
+    .mcq-option:hover:not(:disabled) { border-color: var(--cyan); }
+    .mcq-option.correct { background: rgba(16,185,129,0.22); border-color: var(--green); color: #a7f3d0; }
+    .mcq-option.wrong { background: rgba(251,113,133,0.22); border-color: var(--rose); color: #fecdd3; }
+    .explain-box {
+      margin-top: 14px; padding: 14px; border-radius: 14px;
+      background: rgba(0,229,255,0.08); border: 1px solid var(--border); font-size: 13px; line-height: 1.55;
+      animation: fadeIn 0.25s ease;
+    }
+
+    /* Split-Screen Player */
+    .player-overlay { position: fixed; inset: 0; z-index: 120; background: #04070d; display: none; flex-direction: column; }
+    .player-overlay.open { display: flex; }
+    .player-header { display: flex; align-items: center; justify-content: space-between; padding: 10px 14px; border-bottom: 1px solid var(--border-soft); background: rgba(6,9,17,0.96); }
+    .video-stage { width: 100%; background: #000; border-bottom: 2px solid var(--cyan); box-shadow: 0 0 28px rgba(0,229,255,0.35); }
+    .video-stage video { width: 100%; max-height: 39vh; display: block; background: #000; }
+    .player-controls-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 7px; padding: 8px 12px; background: #0b1120; border-bottom: 1px solid var(--border-soft); }
+    .player-controls-bar select, .player-controls-bar button, .player-controls-bar a {
+      background: rgba(30,41,59,0.92); color: #f8fafc; border: 1px solid var(--border-soft); border-radius: 8px; padding: 5px 9px; font-size: 11.5px; text-decoration: none; cursor: pointer;
+    }
+    .offline-status { font-size: 12px; color: var(--cyan); padding: 4px 12px; background: rgba(0,229,255,0.08); display: none; }
+    .notes-stage { flex: 1; overflow-y: auto; background: #0a0f1d; padding: 14px; }
+    .notes-iframe { width: 100%; height: 42vh; border: 1px solid var(--border-soft); border-radius: 12px; background: #fff; }
+
+    /* 3D Lab */
+    .lab-stage { position: relative; width: 100%; height: 52vh; min-height: 350px; border-radius: 18px; overflow: hidden; border: 1px solid var(--border); box-shadow: var(--glow); background: radial-gradient(circle at 50% 35%, #11223d, #050811 75%); }
+    #threeCanvas { width: 100%; height: 100%; display: block; touch-action: none; }
+    .lab-hud-top { position: absolute; top: 10px; left: 10px; right: 10px; display: flex; justify-content: space-between; pointer-events: none; }
+    .hud-badge { font-size: 11px; font-weight: 700; padding: 5px 10px; border-radius: 999px; background: rgba(6,9,17,0.74); border: 1px solid var(--border); color: var(--cyan); }
+    .lab-hud-bottom { position: absolute; bottom: 10px; left: 10px; right: 10px; display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; }
+    .lab-btn { font-size: 11px; font-weight: 600; padding: 6px 10px; border-radius: 10px; background: rgba(6,9,17,0.78); color: #f8fafc; border: 1px solid var(--border-soft); cursor: pointer; }
+    .lab-btn.active { border-color: var(--cyan); color: var(--cyan); box-shadow: var(--glow); }
+    .lab-label-box { margin-top: 12px; padding: 14px; border-radius: 14px; background: var(--card); border: 1px solid var(--border-soft); font-size: 13px; line-height: 1.5; }
+
+    .form-group { margin-bottom: 13px; }
+    .form-group label { display: block; font-size: 12px; color: var(--muted); margin-bottom: 5px; font-weight: 600; }
+    .form-group input, .form-group select { width: 100%; padding: 10px 12px; border-radius: 12px; background: var(--bg-2); border: 1px solid var(--border-soft); color: var(--text); font-size: 14px; }
+
+    /* Bottom Navigation (7 clean tabs) */
+    .bottom-nav {
+      position: fixed; bottom: 0; left: 0; right: 0; z-index: 60;
+      display: grid; grid-template-columns: repeat(7, 1fr);
+      background: rgba(6,9,17,0.95); backdrop-filter: blur(14px);
+      border-top: 1px solid var(--border-soft); padding: 7px 1px 10px;
+    }
+    body.light-mode .bottom-nav { background: rgba(255,255,255,0.96); }
+    .nav-item { display: flex; flex-direction: column; align-items: center; gap: 2px; background: none; border: none; color: var(--muted); font-size: 9.5px; font-weight: 600; cursor: pointer; }
+    .nav-item.active { color: var(--cyan); }
+    .nav-icon { font-size: 16px; }
+
+    /* Modals */
+    .modal-backdrop { position: fixed; inset: 0; z-index: 200; background: rgba(0,0,0,0.74); backdrop-filter: blur(6px); display: none; align-items: center; justify-content: center; padding: 16px; }
+    .modal-backdrop.open { display: flex; }
+    .modal-box { width: 100%; max-width: 400px; max-height: 82vh; overflow-y: auto; border-radius: 22px; padding: 22px 18px; text-align: center; background: linear-gradient(160deg, #0d1527, #090d18); border: 1px solid var(--border); box-shadow: 0 0 40px rgba(0,229,255,0.25); }
+    .modal-box h2 { font-size: 19px; margin-bottom: 8px; }
+    .modal-box p { font-size: 13px; color: #94a3b8; line-height: 1.5; margin-bottom: 14px; }
+    .notif-card { text-align: left; padding: 12px; border-radius: 12px; background: rgba(15,23,42,0.85); border: 1px solid var(--border-soft); margin-bottom: 10px; }
+    .notif-card h4 { font-size: 13.5px; color: var(--cyan); margin-bottom: 4px; }
+    .notif-card p { font-size: 12px; color: #cbd5e1; margin: 0; }
+  
+    html { scroll-behavior: smooth; }
+    .view.active { animation: slideView 0.34s cubic-bezier(0.22, 1, 0.36, 1); }
+    @keyframes slideView {
+      from { opacity: 0; transform: translateX(14px); }
+      to { opacity: 1; transform: translateX(0); }
+    }
+    .card { transition: transform 0.25s cubic-bezier(0.22,1,0.36,1), border-color 0.2s, box-shadow 0.25s; }
+    /* ECG Loading Overlay */
+    #betaLoader {
+      position: fixed; inset: 0; z-index: 300;
+      background: #060911; display: flex; flex-direction: column;
+      align-items: center; justify-content: center; gap: 14px;
+      transition: opacity 0.4s ease, visibility 0.4s ease;
+    }
+    #betaLoader.hide { opacity: 0; visibility: hidden; pointer-events: none; }
+    .ecg-pulse { animation: ecgBeat 1.25s infinite ease-in-out; }
+    @keyframes ecgBeat {
+      0%, 100% { transform: scale(1); filter: drop-shadow(0 0 12px rgba(0,229,255,0.5)); }
+      50% { transform: scale(1.1); filter: drop-shadow(0 0 26px rgba(168,85,247,0.85)); }
+    }
+    /* Enhance Video Panel */
+    #enhancePanel {
+      display: none; padding: 12px; background: #081020;
+      border-bottom: 1px solid var(--border);
+      animation: fadeIn 0.22s ease;
+    }
+    #enhancePanel.open { display: block; }
+    .slider-row { display: flex; align-items: center; gap: 10px; margin-top: 8px; font-size: 12px; color: var(--muted); }
+    .slider-row label { width: 78px; }
+    .slider-row input[type=range] { flex: 1; accent-color: #00e5ff; }
+    .slider-row span { width: 38px; text-align: right; color: var(--cyan); font-weight: 700; }
+
+  
+    .video-stage { position: relative; }
+    .video-watermark {
+      position: absolute; top: 10px; left: 12px; z-index: 10;
+      color: rgba(255, 255, 255, 0.42);
+      font-size: 13px; font-weight: 800; letter-spacing: 1.6px;
+      pointer-events: none; user-select: none;
+      text-shadow: 0 1px 4px rgba(0, 0, 0, 0.55);
+    }
+
+  
+    .notes-stage { position: relative; }
+    .pdf-watermark {
+      position: sticky; top: 8px; left: 10px; z-index: 10;
+      display: inline-block; pointer-events: none; user-select: none;
+      color: rgba(255, 255, 255, 0.36); font-size: 12px; font-weight: 800; letter-spacing: 1.8px;
+      background: rgba(6, 9, 17, 0.38); padding: 2px 8px; border-radius: 6px; margin-bottom: 4px;
+    }
+
+  </style>
+</head>
+<body>
+  <div id="betaLoader">
+    <svg class="ecg-pulse" width="84" height="84" viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg">
+      <defs><linearGradient id="ldGrad" x1="0" y1="0" x2="64" y2="64" gradientUnits="userSpaceOnUse">
+        <stop stop-color="#00e5ff"/><stop offset="1" stop-color="#a855f7"/>
+      </linearGradient></defs>
+      <path d="M32 54C32 54 10 39.8 10 23.5C10 15.8 16 10 23.2 10C27.5 10 30.8 12.2 32 15.2C33.2 12.2 36.5 10 40.8 10C48 10 54 15.8 54 23.5C54 39.8 32 54 32 54Z" stroke="url(#ldGrad)" stroke-width="4.2" stroke-linejoin="round"/>
+      <path d="M8 31H21L25.5 23L31 41L36.5 26L40 31H56" stroke="url(#ldGrad)" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round"/>
+    </svg>
+    <div style="font-size:13px; color:#94a3b8; letter-spacing:0.6px;">Loading BETA...</div>
+  </div>
+
+
+  <header class="topbar">
+    <div class="brand">
+      <svg width="36" height="36" viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg" style="filter:drop-shadow(0 0 10px rgba(0,229,255,0.55)); flex-shrink:0;"><defs><linearGradient id="betaGrad" x1="0" y1="0" x2="64" y2="64" gradientUnits="userSpaceOnUse"><stop stop-color="#00e5ff"/><stop offset="1" stop-color="#a855f7"/></linearGradient></defs><path d="M32 54C32 54 10 39.8 10 23.5C10 15.8 16 10 23.2 10C27.5 10 30.8 12.2 32 15.2C33.2 12.2 36.5 10 40.8 10C48 10 54 15.8 54 23.5C54 39.8 32 54 32 54Z" stroke="url(#betaGrad)" stroke-width="4.2" stroke-linejoin="round"/><path d="M8 31H21L25.5 23L31 41L36.5 26L40 31H56" stroke="url(#betaGrad)" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      <div><div class="brand-title" style="display:flex;align-items:center;gap:7px;">BETA <span class="free-badge">★ FREE FOR ALL</span></div><div style="font-size:9px;letter-spacing:0.9px;color:#00e5ff;opacity:0.85;margin-top:1px;font-weight:700;">MBBS STUDY COMPANION</div></div>
+    </div>
+    <div class="top-actions">
+      <button class="icon-btn" onclick="openNotifications()" title="Updates & Broadcasts">🔔<span id="notifDot" class="notif-dot"></span></button>
+      <button class="icon-btn" onclick="openPopup()">Support</button>
+      <button class="icon-btn" id="themeBtn" onclick="toggleTheme()">🌙</button>
+    </div>
+  </header>
+
+  <main class="container">
+    <!-- CLEAN HOME -->
+    <section id="view-home" class="view active">
+      <div class="home-wrap">
+        <div style="display:flex;justify-content:center;"><svg width="84" height="84" viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg" style="filter:drop-shadow(0 0 10px rgba(0,229,255,0.55)); flex-shrink:0;"><defs><linearGradient id="betaGrad" x1="0" y1="0" x2="64" y2="64" gradientUnits="userSpaceOnUse"><stop stop-color="#00e5ff"/><stop offset="1" stop-color="#a855f7"/></linearGradient></defs><path d="M32 54C32 54 10 39.8 10 23.5C10 15.8 16 10 23.2 10C27.5 10 30.8 12.2 32 15.2C33.2 12.2 36.5 10 40.8 10C48 10 54 15.8 54 23.5C54 39.8 32 54 32 54Z" stroke="url(#betaGrad)" stroke-width="4.2" stroke-linejoin="round"/><path d="M8 31H21L25.5 23L31 41L36.5 26L40 31H56" stroke="url(#betaGrad)" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
+        <div>
+          <h1 id="welcomeHeading">Welcome to BETA</h1>
+          <p style="margin-top:8px;">
+            Free-for-all study companion for <strong>MBBS, BDS &amp; BAMS</strong> students.
+            Split-screen lectures + PDF notes, phone-storage downloads, animated <strong>MCQ practice tests</strong>, practical viva papers &amp; interactive <strong>3D/4D lab</strong>.
+          </p>
+        </div>
+        <div class="home-cta-row">
+          <button class="btn btn-primary" onclick="switchView('years')">Start Studying</button>
+          <button class="btn btn-outline" onclick="switchView('tests')">Practice MCQs</button>
+          <button class="btn btn-outline" onclick="switchView('lab3d')">3D Lab</button>
+        </div>
+        <div class="home-feature-row">
+          <div class="mini-stat"><strong>1st–4th Year</strong>Chapter-wise Library</div>
+          <div class="mini-stat"><strong>MCQ Tests</strong>Easy / Med / Hard</div>
+          <div class="mini-stat"><strong>Watch Offline</strong>Phone Storage + DB</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- YEARS -->
+    <section id="view-years" class="view">
+      <div class="section-title">MBBS Lectures &amp; PDFs (Year-Wise)</div>
+      <div class="pills" id="yearPills">
+        <button class="pill active" onclick="selectYearTab(1, this)">1st Year</button>
+        <button class="pill" onclick="selectYearTab(2, this)">2nd Year</button>
+        <button class="pill" onclick="selectYearTab(3, this)">3rd Year</button>
+        <button class="pill" onclick="selectYearTab(4, this)">4th Year</button>
+      </div>
+      <div class="pills" id="subjectPills"></div>
+      <div class="search-box">
+        <input class="search-input" id="yearSearch" placeholder="Search chapter or lecture..." oninput="renderMediaList()" />
+      </div>
+      <div id="mediaGrid" class="grid-3"></div>
+    </section>
+
+    <!-- ONLINE MCQ TESTS -->
+    <section id="view-tests" class="view">
+      <div class="section-title">Online Practice Test (MCQ &amp; Improvement Tracker)</div>
+      <div id="quizSetupCard" class="card" style="cursor:default;">
+        <div class="grid-2">
+          <div class="form-group">
+            <label>MBBS Year</label>
+            <select id="quizYear" onchange="populateQuizSubjects()">
+              <option value="1">1st Year</option>
+              <option value="2">2nd Year</option>
+              <option value="3">3rd Year</option>
+              <option value="4">4th Year</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label>Subject</label>
+            <select id="quizSubject"></select>
+          </div>
+        </div>
+        <div class="grid-2">
+          <div class="form-group">
+            <label>Difficulty Level</label>
+            <select id="quizDiff">
+              <option value="easy">Easy</option>
+              <option value="medium" selected>Medium</option>
+              <option value="hard">Hard</option>
+              <option value="all">Mixed (All Levels)</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label>Test Mode</label>
+            <select id="quizMode">
+              <option value="full">Full Subject Test (All Chapters)</option>
+              <option value="chapter">Specific Chapter Only</option>
+            </select>
+          </div>
+        </div>
+        <div class="form-group" id="quizChapterWrap" style="display:none;">
+          <label>Chapter Keyword</label>
+          <input id="quizChapter" placeholder="e.g., Thorax, Osteology, Inflammation" />
+        </div>
+        <button class="btn btn-primary" style="width:100%;" onclick="startQuiz()">Start Practice Test</button>
+      </div>
+
+      <div id="quizRunner" style="display:none;">
+        <div style="display:flex; justify-content:space-between; font-size:12.5px; color:var(--muted); margin-bottom:6px;">
+          <span id="quizCounter">Question 1 of 5</span>
+          <span id="quizDiffTag" style="color:var(--cyan); font-weight:700;">MEDIUM</span>
+        </div>
+        <div class="progress-bar"><div id="quizProgressFill" class="progress-fill" style="width:0%;"></div></div>
+        <div id="quizQuestionCard" class="card" style="cursor:default;">
+          <div id="quizMetaTag" class="tag" style="margin-bottom:8px;">Anatomy • Thorax</div>
+          <h3 id="quizQuestionText" style="font-size:16px; line-height:1.45;"></h3>
+          <div id="quizOptions"></div>
+          <div id="quizExplanation" class="explain-box" style="display:none;"></div>
+          <button id="quizNextBtn" class="btn btn-primary" style="width:100%; margin-top:14px; display:none;" onclick="nextQuestion()">Next Question →</button>
+        </div>
+      </div>
+
+      <div id="quizResultCard" class="card" style="display:none; text-align:center; cursor:default;">
+        <h2>Test Completed!</h2>
+        <div id="quizScoreBig" style="font-size:38px; font-weight:900; color:var(--cyan); margin:10px 0;">0 / 0</div>
+        <p id="quizImprovementText" style="font-size:14px; margin-bottom:14px;"></p>
+        <div class="home-cta-row">
+          <button class="btn btn-primary" onclick="resetQuizUI()">Take Another Test</button>
+        </div>
+      </div>
+
+      <div class="section-title" style="margin-top:18px;">Your Score &amp; Improvement History</div>
+      <div id="quizHistoryGrid" class="grid-3"></div>
+    </section>
+
+    <!-- PRACTICALS -->
+    <section id="view-practicals" class="view">
+      <div class="section-title">Practicals &amp; Viva Papers</div>
+      <div class="pills" id="pracYearPills">
+        <button class="pill active" onclick="selectPracYear(0, this)">All Years</button>
+        <button class="pill" onclick="selectPracYear(1, this)">1st Year</button>
+        <button class="pill" onclick="selectPracYear(2, this)">2nd Year</button>
+        <button class="pill" onclick="selectPracYear(3, this)">3rd Year</button>
+        <button class="pill" onclick="selectPracYear(4, this)">4th Year</button>
+      </div>
+      <div id="practicalsGrid" class="grid-3"></div>
+    </section>
+
+    <!-- 3D LAB -->
+    <section id="view-lab3d" class="view">
+      <div class="section-title">Interactive 3D / 4D Practical Lab</div>
+      <div class="pills" id="modelPills">
+        <button class="pill active" onclick="load3DModel('heart', this)">Heart</button>
+        <button class="pill" onclick="load3DModel('lungs', this)">Lungs</button>
+        <button class="pill" onclick="load3DModel('brain', this)">Brain</button>
+        <button class="pill" onclick="load3DModel('kidney', this)">Kidney</button>
+        <button class="pill" onclick="load3DModel('eye', this)">Eye</button>
+        <button class="pill" onclick="load3DModel('bone', this)">Osteology</button>
+        <button class="pill" onclick="load3DModel('microbe', this)">Microbe</button>
+      </div>
+      <div class="lab-stage">
+        <canvas id="threeCanvas"></canvas>
+        <div class="lab-hud-top">
+          <span class="hud-badge" id="modelBadge">Heart • 72 BPM</span>
+          <span class="hud-badge" id="xrayBadge">Surface View</span>
+        </div>
+        <div class="lab-hud-bottom">
+          <button class="lab-btn active" id="btnAutoRot" onclick="toggleAutoRotate()">Auto-Rotate</button>
+          <button class="lab-btn" id="btnXray" onclick="toggleXray()">X-Ray Internal</button>
+          <button class="lab-btn" onclick="zoom3D(-0.8)">Zoom +</button>
+          <button class="lab-btn" onclick="zoom3D(0.8)">Zoom −</button>
+          <button class="lab-btn" onclick="reset3DCam()">Reset</button>
+        </div>
+      </div>
+      <div class="lab-label-box" id="modelInfoBox">Drag with 1 finger to rotate 360° • Pinch / scroll to zoom. Zooming close enables translucent X-Ray internal reveal.</div>
+    </section>
+
+    <!-- OFFLINE -->
+    <section id="view-offline" class="view">
+      <div class="section-title">Offline Downloads (Device Storage &amp; In-App Cache)</div>
+      <div id="offlineStorageInfo" style="font-size:12.5px; color:var(--muted); margin-bottom:12px;"></div>
+      <div id="offlineGrid" class="grid-3"></div>
+    </section>
+
+    <!-- PROFILE -->
+    <section id="view-profile" class="view">
+      <div class="section-title">Student Profile &amp; Course</div>
+      <div class="card" style="cursor:default;">
+        <div class="form-group"><label>Full Name</label><input id="profName" type="text" placeholder="Enter your name" /></div>
+        <div class="form-group">
+          <label>Course</label>
+          <select id="profCourse">
+            <option>MBBS</option><option>BDS</option><option>BAMS</option>
+            <option>BHMS</option><option>BSc Nursing</option><option>Pharmacy</option><option>Other</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label>Current Year</label>
+          <select id="profYear">
+            <option>1st Year</option><option>2nd Year</option><option>3rd Year</option>
+            <option>4th Year</option><option>Intern</option><option>PG Prep</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label>Theme Mode</label>
+          <select id="profTheme" onchange="applyTheme(this.value)">
+            <option value="dark">Night Dark Glow</option>
+            <option value="light">Light Mode</option>
+          </select>
+        </div>
+        <button class="btn btn-primary" style="width:100%;" onclick="saveProfile()">Save Profile</button>
+        <p id="profileSavedMsg" style="margin-top:10px; color:var(--green); font-size:12.5px;"></p>
+      </div>
+      <div class="section-title" style="margin-top:16px;">Official Links</div>
+      <div class="grid-2">
+        <a class="card" href="https://t.me/betabot_hub" target="_blank" style="text-decoration:none; color:inherit; display:flex; align-items:center; gap:12px;"><img src="/static/assets/support_avatar.png" onerror="this.src='/static/assets/beta_logo.png'" style="width:46px;height:46px;border-radius:50%;object-fit:cover;border:2px solid #00e5ff;" alt="Support"/><div><h3>Support Channel</h3><p>t.me/betabot_hub</p></div></a>
+        <a class="card" href="https://t.me/sukoon_s" target="_blank" style="text-decoration:none; color:inherit; display:flex; align-items:center; gap:12px;"><img src="/static/assets/owner_avatar.png" onerror="this.src='/static/assets/beta_logo.png'" style="width:46px;height:46px;border-radius:50%;object-fit:cover;border:2px solid #a855f7;" alt="Owner"/><div><h3>Owner</h3><p>t.me/sukoon_s</p></div></a>
+      </div>
+    </section>
+  </main>
+
+  <!-- Split-Screen Player -->
+  <div id="playerOverlay" class="player-overlay">
+    <div class="player-header">
+      <div style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap; max-width:78%;">
+        <strong id="playerTitle" style="font-size:14px;">Lecture Title</strong>
+        <div id="playerMeta" style="font-size:11px; color:var(--muted);">Year • Subject</div>
+      </div>
+      <button class="icon-btn" onclick="closePlayer()">✕ Close</button>
+    </div>
+    <div class="video-stage"><div class="video-watermark">SHIV</div><video id="lectureVideo" controls playsinline preload="metadata"></video></div>
+    <div id="offlineStatus" class="offline-status"></div>
+    <div class="player-controls-bar">
+      <div style="display:flex; gap:5px;">
+        <button onclick="skipVideo(-10)" title="Back 10 seconds">⏪ 10s</button><button onclick="skipVideo(10)" title="Forward 10 seconds">10s ⏩</button><select id="qualitySelect"><option>1080p HD</option><option selected>720p</option><option>480p</option><option>360p</option></select>
+        <select id="speedSelect" onchange="setVideoSpeed(this.value)"><option value="0.75">0.75x</option><option value="1" selected>1x</option><option value="1.25">1.25x</option><option value="1.5">1.5x</option><option value="2">2x</option></select>
+      </div>
+      <div style="display:flex; gap:5px; flex-wrap:wrap;">
+        <button id="saveOfflineBtn" onclick="saveCurrentOffline()">📥 Save Offline</button>
+        <a id="downloadVideoBtn" href="#" download>⬇ Video to Phone</a>
+        <button onclick="toggleEnhancePanel()" style="border-color:#00e5ff;color:#00e5ff;">✨ Enhance</button>
+        <button onclick="toggleFullscreen()">⛶ Full</button>
+      </div>
+    </div>
+    <div id="enhancePanel">
+      <div style="display:flex; flex-wrap:wrap; gap:6px; justify-content:space-between; align-items:center; margin-bottom:8px;">
+        <strong style="font-size:12px; color:var(--cyan);">Color Grading &amp; Enhance Video</strong>
+        <div style="display:flex; gap:5px; flex-wrap:wrap;">
+          <button class="lab-btn active" onclick="applyGradePreset('default', this)">Default</button>
+          <button class="lab-btn" onclick="applyGradePreset('cinema', this)">Cinema ACES</button>
+          <button class="lab-btn" onclick="applyGradePreset('vivid', this)">Vivid Study</button>
+          <button class="lab-btn" onclick="applyGradePreset('night', this)">Night Eye-Care</button>
+        </div>
+      </div>
+      <div class="slider-row"><label>Brightness</label><input id="slBright" type="range" min="60" max="150" value="100" oninput="updateVideoFilter()"><span id="valBright">100%</span></div>
+      <div class="slider-row"><label>Contrast</label><input id="slContrast" type="range" min="70" max="150" value="100" oninput="updateVideoFilter()"><span id="valContrast">100%</span></div>
+      <div class="slider-row"><label>Saturation</label><input id="slSat" type="range" min="50" max="170" value="100" oninput="updateVideoFilter()"><span id="valSat">100%</span></div>
+    </div>
+    <div class="notes-stage">
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
+        <strong style="font-size:13px; color:var(--cyan);">Synchronized PDF Notes</strong>
+        <a id="downloadNotesBtn" class="btn btn-outline" style="padding:4px 10px; font-size:11px;" href="#" download>⬇ PDF to Phone</a>
+      </div>
+      <div class="pdf-watermark">SHIV</div><iframe id="notesFrame" class="notes-iframe" src="about:blank"></iframe>
+      <div id="notesText" style="margin-top:10px; font-size:13px; color:#cbd5e1;"></div>
+    </div>
+  </div>
+
+  <!-- Notifications Modal (Broadcasts & /upload Alerts) -->
+  <div id="notifModal" class="modal-backdrop">
+    <div class="modal-box">
+      <h2>🔔 Updates &amp; Broadcasts</h2>
+      <div id="notifList" style="margin:12px 0;"></div>
+      <button class="btn btn-outline" style="width:100%;" onclick="document.getElementById('notifModal').classList.remove('open')">Close</button>
+    </div>
+  </div>
+
+  <!-- Launch Community Popup -->
+  <div id="launchPopup" class="modal-backdrop">
+    <div class="modal-box">
+      <div style="display:flex;justify-content:center;margin-bottom:8px;"><svg width="64" height="64" viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg" style="filter:drop-shadow(0 0 10px rgba(0,229,255,0.55)); flex-shrink:0;"><defs><linearGradient id="betaGrad" x1="0" y1="0" x2="64" y2="64" gradientUnits="userSpaceOnUse"><stop stop-color="#00e5ff"/><stop offset="1" stop-color="#a855f7"/></linearGradient></defs><path d="M32 54C32 54 10 39.8 10 23.5C10 15.8 16 10 23.2 10C27.5 10 30.8 12.2 32 15.2C33.2 12.2 36.5 10 40.8 10C48 10 54 15.8 54 23.5C54 39.8 32 54 32 54Z" stroke="url(#betaGrad)" stroke-width="4.2" stroke-linejoin="round"/><path d="M8 31H21L25.5 23L31 41L36.5 26L40 31H56" stroke="url(#betaGrad)" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
+      <h2>Welcome to BETA</h2>
+      <p>100% <strong>Free for All</strong> medical platform. Join our Telegram channel for updates, new notes &amp; support.</p>
+      <div style="display:grid; gap:10px; margin-bottom:12px;">
+        <a class="btn btn-primary" href="https://t.me/betabot_hub" target="_blank">Join Channel — t.me/betabot_hub</a>
+        <a class="btn btn-outline" href="https://t.me/sukoon_s" target="_blank">Owner — t.me/sukoon_s</a>
+      </div>
+      <button class="btn btn-outline" style="width:100%;" onclick="closePopup()">Continue to App</button>
+    </div>
+  </div>
+
+  <nav class="bottom-nav">
+    <button class="nav-item active" data-view="home" onclick="switchView('home')"><span class="nav-icon">🏠</span><span>Home</span></button>
+    <button class="nav-item" data-view="years" onclick="switchView('years')"><span class="nav-icon">📚</span><span>Years</span></button>
+    <button class="nav-item" data-view="tests" onclick="switchView('tests')"><span class="nav-icon">📝</span><span>Tests</span></button>
+    <button class="nav-item" data-view="practicals" onclick="switchView('practicals')"><span class="nav-icon">🧪</span><span>Pract.</span></button>
+    <button class="nav-item" data-view="lab3d" onclick="switchView('lab3d')"><span class="nav-icon">🫀</span><span>3D Lab</span></button>
+    <button class="nav-item" data-view="offline" onclick="switchView('offline')"><span class="nav-icon">📥</span><span>Offline</span></button>
+    <button class="nav-item" data-view="profile" onclick="switchView('profile')"><span class="nav-icon">👤</span><span>Profile</span></button>
+  </nav>
+
+  <script>
+    const API = "";
+    const state = {
+      currentYear: 1, currentSubject: "All", pracYear: 0,
+      media: [], practicals: [], curriculum: {}, notifications: [],
+      activeItem: null, activeBlobUrl: null,
+      quizQuestions: [], quizIdx: 0, quizScore: 0, quizAnswered: false,
+      deviceId: localStorage.getItem("beta_device_id") || ("dev_" + Math.random().toString(36).slice(2, 10)),
+      seenQuizIds: JSON.parse(localStorage.getItem("beta_seen_mcqs") || "[]"),
+    };
+    localStorage.setItem("beta_device_id", state.deviceId);
+
+    document.getElementById("quizMode").addEventListener("change", (e) => {
+      document.getElementById("quizChapterWrap").style.display = e.target.value === "chapter" ? "block" : "none";
+    });
+
+    // IndexedDB Offline Storage
+    const openDB = () => new Promise((res, rej) => {
+      const r = indexedDB.open("beta_offline_db", 1);
+      r.onupgradeneeded = () => { if (!r.result.objectStoreNames.contains("downloads")) r.result.createObjectStore("downloads", { keyPath: "id" }); };
+      r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
+    });
+    const saveOfflineRec = async rec => { const db = await openDB(); return new Promise((res, rej) => { const tx = db.transaction("downloads", "readwrite"); tx.objectStore("downloads").put(rec); tx.oncomplete = () => res(true); tx.onerror = () => rej(tx.error); }); };
+    const getOfflineRec = async id => { const db = await openDB(); return new Promise((res, rej) => { const r = db.transaction("downloads", "readonly").objectStore("downloads").get(id); r.onsuccess = () => res(r.result || null); r.onerror = () => rej(r.error); }); };
+    const getAllOffline = async () => { const db = await openDB(); return new Promise((res, rej) => { const r = db.transaction("downloads", "readonly").objectStore("downloads").getAll(); r.onsuccess = () => res(r.result || []); r.onerror = () => rej(r.error); }); };
+    const delOffline = async id => { const db = await openDB(); return new Promise((res, rej) => { const tx = db.transaction("downloads", "readwrite"); tx.objectStore("downloads").delete(id); tx.oncomplete = () => res(true); tx.onerror = () => rej(tx.error); }); };
+
+    async function saveCurrentOffline() {
+      const item = state.activeItem; if (!item) return;
+      const st = document.getElementById("offlineStatus");
+      st.style.display = "block"; st.textContent = "Saving to offline storage...";
+      try {
+        const res = await fetch(item.file_url); if (!res.ok) throw new Error();
+        const blob = await res.blob();
+        let pdfBlob = null;
+        if (item.notes_pdf_url && item.notes_pdf_url !== item.file_url) {
+          try { const pr = await fetch(item.notes_pdf_url); if (pr.ok) pdfBlob = await pr.blob(); } catch (_) {}
+        }
+        await saveOfflineRec({ id: item.id, meta: item, mediaBlob: blob, pdfBlob, sizeBytes: blob.size + (pdfBlob ? pdfBlob.size : 0) });
+        st.textContent = "Saved! Watch anytime in Offline tab without internet.";
+        fetch(`${API}/api/media/${item.id}/track?action=download`, { method: "POST" }).catch(() => {});
+        renderOfflineList();
+      } catch (_) {
+        st.textContent = "Use 'Video to Phone' or 'PDF to Phone' to save directly into phone storage.";
+      }
+    }
+
+    async function renderOfflineList() {
+      const items = await getAllOffline();
+      const totalMb = (items.reduce((a, b) => a + (b.sizeBytes || 0), 0) / 1048576).toFixed(1);
+      document.getElementById("offlineStorageInfo").textContent = `${items.length} saved item(s) • ${totalMb} MB offline cache`;
+      document.getElementById("offlineGrid").innerHTML = items.length ? items.map(r => `
+        <div class="card" onclick="playOffline(${r.meta.id})">
+          <h3>${r.meta.title}</h3>
+          <p>Year ${r.meta.year} • ${r.meta.subject}</p>
+          <div class="tag-row">
+            <span class="tag green">OFFLINE READY</span>
+            <span class="tag violet">${((r.sizeBytes||0)/1048576).toFixed(1)} MB</span>
+            <button class="btn btn-danger" onclick="event.stopPropagation(); delOffline(${r.meta.id}).then(renderOfflineList)">Delete</button>
+          </div>
+        </div>`).join("") : `<div class="card" style="grid-column:1/-1; cursor:default;"><h3>No offline downloads yet</h3><p>Tap Save Offline or PDF/Video to Phone inside any lecture.</p></div>`;
+    }
+    async function playOffline(id) { const r = await getOfflineRec(id); if (r) openPlayer(r.meta, r); }
+
+    // Nav & Theme
+    function switchView(v) {
+      document.querySelectorAll(".view").forEach(el => el.classList.remove("active"));
+      document.getElementById("view-" + v).classList.add("active");
+      document.querySelectorAll(".nav-item").forEach(b => b.classList.toggle("active", b.dataset.view === v));
+      if (v === "lab3d") setTimeout(initThreeIfNeeded, 60);
+      if (v === "offline") renderOfflineList();
+      if (v === "tests") loadQuizHistory();
+    }
+    function openPopup() { document.getElementById("launchPopup").classList.add("open"); }
+    function closePopup() { document.getElementById("launchPopup").classList.remove("open"); sessionStorage.setItem("beta_popup_seen", "1"); }
+    function applyTheme(m) {
+      document.body.classList.toggle("light-mode", m === "light");
+      document.getElementById("themeBtn").textContent = m === "light" ? "☀️" : "🌙";
+      localStorage.setItem("beta_theme", m); document.getElementById("profTheme").value = m;
+    }
+    function toggleTheme() { applyTheme(document.body.classList.contains("light-mode") ? "dark" : "light"); }
+
+    // Notifications (Broadcasts & /upload)
+    async function loadNotifications() {
+      try {
+        const r = await fetch(`${API}/api/notifications`);
+        if (r.ok) {
+          state.notifications = await r.json();
+          const lastSeen = Number(localStorage.getItem("beta_last_notif") || 0);
+          const unread = state.notifications.filter(n => n.id > lastSeen).length;
+          const dot = document.getElementById("notifDot");
+          if (unread > 0) { dot.textContent = unread; dot.style.display = "inline-block"; }
+          else dot.style.display = "none";
+        }
+      } catch (_) {}
+    }
+    function openNotifications() {
+      document.getElementById("notifModal").classList.add("open");
+      if (state.notifications.length) localStorage.setItem("beta_last_notif", state.notifications[0].id);
+      document.getElementById("notifDot").style.display = "none";
+      document.getElementById("notifList").innerHTML = state.notifications.length
+        ? state.notifications.map(n => `<div class="notif-card"><h4>${n.notif_type === 'upload' ? '📥 ' : '📢 '}${n.title}</h4><p>${n.message}</p></div>`).join("")
+        : `<p>No announcements yet.</p>`;
+    }
+
+    // Load Core Data
+    async function loadAllData() {
+      try {
+        const [curR, medR, pracR, profR] = await Promise.all([
+          fetch(`${API}/api/curriculum`), fetch(`${API}/api/media?limit=300`),
+          fetch(`${API}/api/practicals`), fetch(`${API}/api/profile/${state.deviceId}`),
+        ]);
+        if (curR.ok) state.curriculum = await curR.json();
+        if (medR.ok) state.media = await medR.json();
+        if (pracR.ok) state.practicals = await pracR.json();
+        if (profR.ok) {
+          const p = await profR.json();
+          document.getElementById("profName").value = p.full_name || "Future Doctor";
+          document.getElementById("profCourse").value = p.course || "MBBS";
+          document.getElementById("profYear").value = p.year || "1st Year";
+          document.getElementById("welcomeHeading").textContent = `Welcome, ${p.full_name || "Future Doctor"}`;
+        }
+      } catch (_) {}
+      renderSubjectPills(); renderMediaList(); renderPracticals(); populateQuizSubjects(); loadNotifications();
+    }
+
+    // Years & Media
+    function selectYearTab(y, el) {
+      state.currentYear = y; state.currentSubject = "All";
+      document.querySelectorAll("#yearPills .pill").forEach(p => p.classList.remove("active"));
+      el.classList.add("active"); renderSubjectPills(); renderMediaList();
+    }
+    function renderSubjectPills() {
+      const yr = state.curriculum[String(state.currentYear)] || {};
+      const subs = ["All", ...Object.keys(yr.subjects || {})];
+      document.getElementById("subjectPills").innerHTML = subs.map(s =>
+        `<button class="pill ${s === state.currentSubject ? 'active' : ''}" onclick="state.currentSubject='${s.replace(/'/g,"\\'")}'; renderSubjectPills(); renderMediaList();">${s}</button>`).join("");
+    }
+    function renderMediaList() {
+      const q = (document.getElementById("yearSearch").value || "").toLowerCase();
+      const filtered = state.media.filter(m => m.year === state.currentYear && (state.currentSubject === "All" || m.subject === state.currentSubject) && (!q || (m.title + m.chapter + m.subject).toLowerCase().includes(q)));
+      const nat = (a, b) => String(a || "").localeCompare(String(b || ""), undefined, { numeric: true, sensitivity: "base" });
+      filtered.sort((a, b) => nat(a.subject, b.subject) || nat(a.chapter, b.chapter) || nat(a.title, b.title));
+      if (!filtered.length) {
+        document.getElementById("mediaGrid").innerHTML = `<div class="card" style="grid-column:1/-1;"><h3>No lectures indexed yet</h3><p>Use /upload or /manualindex in the bot to add lectures in sequence.</p></div>`;
+        return;
+      }
+      const groups = {};
+      filtered.forEach(it => {
+        const key = `${it.subject} — ${it.chapter}`;
+        if (!groups[key]) groups[key] = [];
+        groups[key].push(it);
+      });
+      document.getElementById("mediaGrid").innerHTML = Object.entries(groups).map(([chapTitle, list]) => `
+        <div style="grid-column:1/-1; margin-top:10px;">
+          <div class="section-title" style="color:var(--cyan); margin:6px 0 8px;">${chapTitle}</div>
+          <div class="grid-3">
+            ${list.map((it, idx) => `
+              <div class="card" onclick='openPlayer(${JSON.stringify(it).replace(/'/g, "&#39;")})'>
+                <h3>${idx + 1}. ${it.title}</h3>
+                <p>${it.subject} • ${it.chapter}</p>
+                <div class="tag-row"><span class="tag">${it.media_type.toUpperCase()}</span><span class="tag violet">Lec ${idx + 1}</span><span class="tag green">Watch &amp; Download</span></div>
+              </div>`).join("")}
+          </div>
+        </div>`).join("");
+    }
+
+    // ── Online MCQ Test Logic ────────────────────────────────────────────────
+    function populateQuizSubjects() {
+      const y = document.getElementById("quizYear").value;
+      const yr = state.curriculum[String(y)] || {};
+      const subs = ["All", ...Object.keys(yr.subjects || {})];
+      document.getElementById("quizSubject").innerHTML = subs.map(s => `<option value="${s}">${s}</option>`).join("");
+    }
+
+    async function startQuiz() {
+      const y = document.getElementById("quizYear").value;
+      const subj = document.getElementById("quizSubject").value;
+      const diff = document.getElementById("quizDiff").value;
+      const mode = document.getElementById("quizMode").value;
+      const chap = mode === "chapter" ? document.getElementById("quizChapter").value.trim() : "";
+      const params = new URLSearchParams({
+        year: y, subject: subj, difficulty: diff,
+        full_subject: mode === "full" ? "true" : "false",
+        exclude_ids: state.seenQuizIds.join(","), limit: "10",
+      });
+      if (chap) params.set("chapter", chap);
+      const r = await fetch(`${API}/api/quiz/questions?${params}`);
+      const qs = r.ok ? await r.json() : [];
+      if (!qs.length) { alert("No questions found for this filter. Try Mixed difficulty or Full Subject Test."); return; }
+      state.quizQuestions = qs; state.quizIdx = 0; state.quizScore = 0; state.quizAnswered = false;
+      document.getElementById("quizSetupCard").style.display = "none";
+      document.getElementById("quizResultCard").style.display = "none";
+      document.getElementById("quizRunner").style.display = "block";
+      renderQuizQuestion();
+    }
+
+    function renderQuizQuestion() {
+      const q = state.quizQuestions[state.quizIdx];
+      state.quizAnswered = false;
+      document.getElementById("quizCounter").textContent = `Question ${state.quizIdx + 1} of ${state.quizQuestions.length}`;
+      document.getElementById("quizDiffTag").textContent = q.difficulty.toUpperCase();
+      document.getElementById("quizProgressFill").style.width = `${((state.quizIdx) / state.quizQuestions.length) * 100}%`;
+      document.getElementById("quizMetaTag").textContent = `${q.subject} • ${q.chapter}`;
+      document.getElementById("quizQuestionText").textContent = q.question;
+      document.getElementById("quizExplanation").style.display = "none";
+      document.getElementById("quizNextBtn").style.display = "none";
+      const letters = ["A", "B", "C", "D"];
+      document.getElementById("quizOptions").innerHTML = q.options.map((opt, idx) =>
+        `<button class="mcq-option" id="opt-${idx}" onclick="selectAnswer(${idx})"><strong>${letters[idx]}.</strong> ${opt}</button>`).join("");
+    }
+
+    function selectAnswer(chosen) {
+      if (state.quizAnswered) return;
+      state.quizAnswered = true;
+      const q = state.quizQuestions[state.quizIdx];
+      if (!state.seenQuizIds.includes(q.id)) {
+        state.seenQuizIds.push(q.id);
+        localStorage.setItem("beta_seen_mcqs", JSON.stringify(state.seenQuizIds.slice(-150)));
+      }
+      document.querySelectorAll(".mcq-option").forEach(b => b.disabled = true);
+      const correctBtn = document.getElementById("opt-" + q.correct_index);
+      const chosenBtn = document.getElementById("opt-" + chosen);
+      correctBtn.classList.add("correct");
+      const expl = document.getElementById("quizExplanation");
+      if (chosen === q.correct_index) {
+        state.quizScore++;
+        expl.innerHTML = `<strong style="color:var(--green);">✓ Correct!</strong><br>${q.explanation}`;
+      } else {
+        chosenBtn.classList.add("wrong");
+        document.getElementById("quizQuestionCard").classList.add("shake");
+        setTimeout(() => document.getElementById("quizQuestionCard").classList.remove("shake"), 350);
+        expl.innerHTML = `<strong style="color:var(--rose);">✕ Wrong Answer.</strong> Correct option is highlighted in green.<br><br><strong>Detailed Solution:</strong> ${q.explanation}`;
+      }
+      expl.style.display = "block";
+      document.getElementById("quizNextBtn").textContent = state.quizIdx + 1 === state.quizQuestions.length ? "Finish & View Marks" : "Next Question →";
+      document.getElementById("quizNextBtn").style.display = "inline-flex";
+    }
+
+    async function nextQuestion() {
+      if (state.quizIdx + 1 < state.quizQuestions.length) {
+        state.quizIdx++; renderQuizQuestion(); return;
+      }
+      const res = await fetch(`${API}/api/quiz/submit`, {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          device_id: state.deviceId,
+          year: Number(document.getElementById("quizYear").value),
+          subject: document.getElementById("quizSubject").value,
+          chapter: document.getElementById("quizMode").value === "full" ? "FULL SUBJECT" : (document.getElementById("quizChapter").value || "Chapter"),
+          difficulty: document.getElementById("quizDiff").value,
+          score: state.quizScore, total: state.quizQuestions.length,
+        }),
+      }).then(r => r.json()).catch(() => ({ score: state.quizScore, total: state.quizQuestions.length, percentage: 0, improvement_pct: 0 }));
+
+      document.getElementById("quizRunner").style.display = "none";
+      document.getElementById("quizResultCard").style.display = "block";
+      document.getElementById("quizScoreBig").textContent = `${res.score} / ${res.total} (${res.percentage}%)`;
+      const imp = res.improvement_pct;
+      document.getElementById("quizImprovementText").innerHTML = res.previous_pct !== null && res.previous_pct !== undefined
+        ? (imp >= 0 ? `<span style="color:var(--green);">▲ Improved by +${imp}% vs previous attempt (${res.previous_pct}%)</span>` : `<span style="color:var(--rose);">▼ ${imp}% vs previous attempt (${res.previous_pct}%) — revise explanations!</span>`)
+        : "First attempt recorded! Take another test to track your improvement.";
+      loadQuizHistory();
+    }
+
+    function resetQuizUI() {
+      document.getElementById("quizResultCard").style.display = "none";
+      document.getElementById("quizRunner").style.display = "none";
+      document.getElementById("quizSetupCard").style.display = "block";
+    }
+
+    async function loadQuizHistory() {
+      try {
+        const rows = await fetch(`${API}/api/quiz/history/${state.deviceId}`).then(r => r.json());
+        document.getElementById("quizHistoryGrid").innerHTML = rows.length ? rows.map(r => `
+          <div class="card" style="cursor:default;">
+            <h3>${r.subject} — ${r.score}/${r.total} (${r.percentage}%)</h3>
+            <p>${r.chapter} • ${r.difficulty.toUpperCase()} • Year ${r.year}</p>
+            <div class="tag-row"><span class="tag ${r.improvement_pct >= 0 ? 'green' : 'rose'}">${r.improvement_pct >= 0 ? '+' : ''}${r.improvement_pct}%</span></div>
+          </div>`).join("") : `<div class="card" style="grid-column:1/-1;"><p>No attempts yet. Start your first MCQ test above!</p></div>`;
+      } catch (_) {}
+    }
+
+    // Practicals
+    function selectPracYear(y, el) { state.pracYear = y; document.querySelectorAll("#pracYearPills .pill").forEach(p => p.classList.remove("active")); el.classList.add("active"); renderPracticals(); }
+    function renderPracticals() {
+      const items = state.practicals.filter(p => state.pracYear === 0 || p.year === state.pracYear);
+      document.getElementById("practicalsGrid").innerHTML = items.map(p => `
+        <div class="card" onclick="openPractical3D('${p.model_3d_key}', '${p.title.replace(/'/g,"\\'")}', '${p.viva_notes.replace(/'/g,"\\'")}')">
+          <h3>${p.title}</h3><p><strong>${p.subject}</strong> (${p.paper_name})</p>
+          <p style="margin-top:6px; color:var(--cyan); font-size:12px;">${p.viva_notes}</p>
+          <div class="tag-row"><span class="tag">Year ${p.year}</span><span class="tag violet">3D: ${p.model_3d_key.toUpperCase()}</span></div>
+        </div>`).join("");
+    }
+    function openPractical3D(k, t, v) { switchView("lab3d"); setTimeout(() => { initThreeIfNeeded(); load3DModel(k); document.getElementById("modelInfoBox").innerHTML = `<strong>${t}</strong><br>${v}`; }, 80); }
+
+    // Player
+    async function openPlayer(item, offlineRec = null) {
+      state.activeItem = item;
+      if (state.activeBlobUrl) { URL.revokeObjectURL(state.activeBlobUrl); state.activeBlobUrl = null; }
+      document.getElementById("playerOverlay").classList.add("open");
+      document.getElementById("playerTitle").textContent = item.title;
+      document.getElementById("playerMeta").textContent = `Year ${item.year} • ${item.subject} • ${item.chapter}`;
+      const video = document.getElementById("lectureVideo");
+      const st = document.getElementById("offlineStatus");
+      const saved = offlineRec || await getOfflineRec(item.id).catch(() => null);
+      if (saved && saved.mediaBlob) {
+        st.style.display = "block"; st.textContent = "Playing Offline from device cache.";
+        state.activeBlobUrl = URL.createObjectURL(saved.mediaBlob);
+        video.style.display = item.media_type === "video" ? "block" : "none";
+        if (item.media_type === "video") { video.src = state.activeBlobUrl; video.play().catch(() => {}); }
+      } else {
+        st.style.display = "none";
+        video.style.display = item.media_type === "video" ? "block" : "none";
+        if (item.media_type === "video") { video.src = item.file_url; video.play().catch(() => {}); } else video.pause();
+      }
+      document.getElementById("downloadVideoBtn").href = item.id ? `${API}/api/download/${item.id}?kind=video` : item.file_url;
+      const pdfUrl = (saved && saved.pdfBlob) ? URL.createObjectURL(saved.pdfBlob) : (item.notes_pdf_url || item.file_url);
+      document.getElementById("downloadNotesBtn").href = (saved && saved.pdfBlob) ? pdfUrl : (item.id ? `${API}/api/download/${item.id}?kind=pdf` : pdfUrl);
+      document.getElementById("notesFrame").src = pdfUrl;
+      document.getElementById("notesText").textContent = item.description || "";
+    }
+    function closePlayer() { const v = document.getElementById("lectureVideo"); v.pause(); v.src = ""; document.getElementById("playerOverlay").classList.remove("open"); }
+    
+    function skipVideo(deltaSec) {
+      const v = document.getElementById("lectureVideo");
+      if (!v) return;
+      v.currentTime = Math.max(0, Math.min(v.duration || Infinity, (v.currentTime || 0) + deltaSec));
+    }
+    function setVideoSpeed(s) { document.getElementById("lectureVideo").playbackRate = parseFloat(s); }
+    function toggleFullscreen() { const v = document.getElementById("lectureVideo"); if (v.requestFullscreen) v.requestFullscreen(); else if (v.webkitEnterFullscreen) v.webkitEnterFullscreen(); }
+
+    // Profile
+    async function saveProfile() {
+      const payload = { device_id: state.deviceId, full_name: document.getElementById("profName").value.trim() || "Future Doctor", course: document.getElementById("profCourse").value, year: document.getElementById("profYear").value, theme_mode: document.getElementById("profTheme").value };
+      try { await fetch(`${API}/api/profile`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) }); } catch (_) {}
+      document.getElementById("welcomeHeading").textContent = `Welcome, ${payload.full_name}`;
+      document.getElementById("profileSavedMsg").textContent = "Profile saved!";
+      setTimeout(() => document.getElementById("profileSavedMsg").textContent = "", 2500);
+    }
+
+    // Three.js 3D Engine
+    let threeReady = false, scene, camera, renderer, rootGroup, currentModelKey = "heart";
+    let autoRotate = true, xrayMode = false, dragging = false, prevX = 0, prevY = 0, pinchDist = 0;
+    function initThreeIfNeeded() {
+      if (threeReady || typeof THREE === "undefined") return;
+      const canvas = document.getElementById("threeCanvas");
+      scene = new THREE.Scene();
+      camera = new THREE.PerspectiveCamera(45, canvas.clientWidth / (canvas.clientHeight || 350), 0.1, 100);
+      camera.position.set(0, 1.2, 5.2);
+      renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2)); renderer.setSize(canvas.clientWidth, canvas.clientHeight || 350);
+      renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.15;
+      scene.add(new THREE.AmbientLight(0x38bdf8, 0.45));
+      const key = new THREE.DirectionalLight(0xffffff, 1.25); key.position.set(4, 6, 5); scene.add(key);
+      const rim = new THREE.PointLight(0x00e5ff, 1.8, 18); rim.position.set(-4, 2, -3); scene.add(rim);
+      const g = new THREE.GridHelper(14, 28, 0x00e5ff, 0x0e293d); g.position.y = -2; g.material.opacity = 0.28; g.material.transparent = true; scene.add(g);
+      rootGroup = new THREE.Group(); scene.add(rootGroup);
+      canvas.addEventListener("pointerdown", e => { dragging = true; prevX = e.clientX; prevY = e.clientY; });
+      window.addEventListener("pointerup", () => dragging = false);
+      window.addEventListener("pointermove", e => { if (!dragging) return; rootGroup.rotation.y += (e.clientX - prevX) * 0.01; rootGroup.rotation.x += (e.clientY - prevY) * 0.008; prevX = e.clientX; prevY = e.clientY; });
+      canvas.addEventListener("wheel", e => { e.preventDefault(); zoom3D(e.deltaY > 0 ? 0.35 : -0.35); }, { passive: false });
+      canvas.addEventListener("touchmove", e => { if (e.touches.length === 2) { const d = Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY); if (pinchDist) zoom3D((pinchDist - d) * 0.015); pinchDist = d; } }, { passive: true });
+      canvas.addEventListener("touchend", () => pinchDist = 0);
+      threeReady = true; load3DModel("heart"); animate3D();
+    }
+    const pbr = (c, e = 0, r = 0.32) => new THREE.MeshPhysicalMaterial({ color: c, emissive: e, emissiveIntensity: e ? 0.35 : 0, roughness: r, metalness: 0.08, clearcoat: 0.72, transparent: xrayMode, opacity: xrayMode ? 0.55 : 1 });
+    function load3DModel(k, el) {
+      if (el) { document.querySelectorAll("#modelPills .pill").forEach(p => p.classList.remove("active")); el.classList.add("active"); }
+      currentModelKey = k; if (!threeReady) return;
+      while (rootGroup.children.length) rootGroup.remove(rootGroup.children[0]);
+      document.getElementById("modelBadge").textContent = k.toUpperCase() + " • 3D/4D";
+      if (k === "heart") {
+        const lv = new THREE.Mesh(new THREE.SphereGeometry(0.95, 36, 36), pbr(0xdc2626, 0x3b0000)); lv.scale.set(0.9, 1.25, 0.82); rootGroup.add(lv);
+        const a = new THREE.Mesh(new THREE.TorusGeometry(0.55, 0.16, 16, 40, Math.PI * 1.15), pbr(0xff3b5c, 0x450a0a)); a.position.set(0, 0.95, -0.05); rootGroup.add(a);
+        const s = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.16, 1.3, 20), pbr(0x2563eb, 0x001b44)); s.position.set(-0.52, 0.95, -0.1); rootGroup.add(s);
+      } else if (k === "lungs") {
+        const l = new THREE.Mesh(new THREE.SphereGeometry(0.9, 32, 32), pbr(0x38bdf8, 0x022c43, 0.45)); l.scale.set(0.78, 1.35, 0.72); l.position.x = -0.78; rootGroup.add(l);
+        const r = l.clone(); r.position.x = 0.78; rootGroup.add(r);
+      } else if (k === "brain") {
+        const l = new THREE.Mesh(new THREE.SphereGeometry(0.95, 36, 36), pbr(0xf472b6, 0x4c1d95, 0.48)); l.scale.set(0.72, 0.9, 1.18); l.position.x = -0.42; rootGroup.add(l);
+        const r = l.clone(); r.position.x = 0.42; rootGroup.add(r);
+      } else if (k === "kidney") {
+        const kk = new THREE.Mesh(new THREE.SphereGeometry(0.95, 32, 32), pbr(0x991b1b, 0x3b0764)); kk.scale.set(0.72, 1.28, 0.55); rootGroup.add(kk);
+      } else if (k === "eye") {
+        rootGroup.add(new THREE.Mesh(new THREE.SphereGeometry(1.05, 36, 36), pbr(0xe2e8f0, 0x0f172a, 0.22)));
+        const ir = new THREE.Mesh(new THREE.CircleGeometry(0.45, 32), pbr(0x00e5ff, 0x006d77, 0.15)); ir.position.z = 1.06; rootGroup.add(ir);
+      } else if (k === "bone") {
+        rootGroup.add(new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.22, 2.4, 24), pbr(0xe5e0d5, 0x1e293b, 0.65)));
+      } else {
+        const m = new THREE.Mesh(new THREE.SphereGeometry(0.85, 28, 28), pbr(0x10b981, 0x064e3b)); m.scale.set(0.75, 1.4, 0.75); rootGroup.add(m);
+      }
+    }
+    function toggleAutoRotate() { autoRotate = !autoRotate; document.getElementById("btnAutoRot").classList.toggle("active", autoRotate); }
+    function toggleXray() { xrayMode = !xrayMode; document.getElementById("btnXray").classList.toggle("active", xrayMode); document.getElementById("xrayBadge").textContent = xrayMode ? "Internal X-Ray Active" : "Surface View"; load3DModel(currentModelKey); }
+    function zoom3D(d) { if (!camera) return; camera.position.z = Math.max(2.1, Math.min(9, camera.position.z + d)); if (camera.position.z < 3.1 && !xrayMode) toggleXray(); }
+    function reset3DCam() { if (camera) { camera.position.set(0, 1.2, 5.2); rootGroup.rotation.set(0, 0, 0); } }
+    function animate3D() {
+      requestAnimationFrame(animate3D);
+      const t = performance.now() * 0.001;
+      if (autoRotate && !dragging) rootGroup.rotation.y += 0.006;
+      if (currentModelKey === "heart") rootGroup.scale.setScalar(1 + Math.pow(Math.max(0, Math.sin(t * 7.5)), 6) * 0.065);
+      else if (currentModelKey === "lungs") { const b = 1 + Math.sin(t * 1.5) * 0.06; rootGroup.scale.set(b, 1 + Math.sin(t * 1.5) * 0.03, b); }
+      else rootGroup.scale.setScalar(1);
+      renderer.render(scene, camera);
+    }
+
+    if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});
+    applyTheme(localStorage.getItem("beta_theme") || "dark");
+    loadAllData();
+    if (!sessionStorage.getItem("beta_popup_seen")) setTimeout(openPopup, 500);
+  </script>
+</body>
+</html>

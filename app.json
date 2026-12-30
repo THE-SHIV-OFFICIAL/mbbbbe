@@ -1,0 +1,35 @@
+{
+  "name": "BETA MBBS Study App",
+  "description": "Free-for-all MBBS Study App API + Telegram Auto-Index Bot + 3D Practicals Lab",
+  "repository": "https://t.me/betabot_hub",
+  "env": {
+    "API_SECRET_KEY": {
+      "description": "Secret key for Telegram Userbot -> API auto-index requests",
+      "generator": "secret"
+    },
+    "BOT_TOKEN": {
+      "description": "Telegram Bot token from @BotFather",
+      "required": false
+    },
+    "API_ID": {
+      "description": "Telegram API ID from my.telegram.org",
+      "required": false
+    },
+    "API_HASH": {
+      "description": "Telegram API Hash from my.telegram.org",
+      "required": false
+    },
+    "SESSION_STRING": {
+      "description": "Pyrogram userbot session string",
+      "required": false
+    },
+    "SOURCE_CHANNEL_ID": {
+      "description": "Telegram channel ID to auto-index",
+      "required": false
+    },
+    "OWNER_ID": {
+      "description": "Telegram numeric user ID of the owner",
+      "required": false
+    }
+  }
+}

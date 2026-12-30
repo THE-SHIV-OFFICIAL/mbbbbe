@@ -1,0 +1,10 @@
+services:
+  - type: web
+    name: beta-mbbs-api
+    runtime: docker
+    healthCheckPath: /api/health
+    envVars:
+      - key: API_SECRET_KEY
+        generateValue: true
+      - key: ENVIRONMENT
+        value: production

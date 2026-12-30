@@ -1,0 +1,39 @@
+version: "3.9"
+
+services:
+  api:
+    build: .
+    container_name: beta-mbbs-api
+    restart: unless-stopped
+    env_file: .env
+    ports:
+      - "${PORT:-8000}:8000"
+    volumes:
+      - beta_data:/app/data
+      - beta_media:/app/media
+
+  bot:
+    build: .
+    container_name: beta-mbbs-bot
+    restart: unless-stopped
+    env_file: .env
+    depends_on:
+      - api
+    environment:
+      - API_BASE_URL=http://api:8000
+    command: python -m bot.bot
+
+  userbot:
+    build: .
+    container_name: beta-mbbs-userbot
+    restart: unless-stopped
+    env_file: .env
+    depends_on:
+      - api
+    environment:
+      - API_BASE_URL=http://api:8000
+    command: python -m bot.userbot
+
+volumes:
+  beta_data:
+  beta_media:
