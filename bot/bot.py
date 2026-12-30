@@ -2,6 +2,9 @@ import secrets
 """BETA MBBS Telegram Bot — Search, Stats, /upload Notes, /broadcast to App & Owner Controls."""
 import httpx
 from pyrogram import Client, filters
+from pyrogram import utils as _pyro_utils
+_pyro_utils.MIN_CHANNEL_ID = -100999999999999
+
 from pyrogram.types import InlineKeyboardMarkup, InlineKeyboardButton, Message
 
 from bot.config import (
