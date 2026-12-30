@@ -1,5 +1,5 @@
 const CACHE = "beta-mbbs-v3";
-const CORE = ["/", "/manifest.json", ...["lab.js", "study.js", "atlas.webp", "models.json",
+const CORE = ["/", "/manifest.json", ...["views.js","structures.js","specimens.js","lab.js", "study.js", "atlas.webp", "models.json",
   "three/three.min.js", "three/GLTFLoader.js", "three/OrbitControls.js"].map(x=>"/static/assets/"+x)];
 self.addEventListener("install", event => event.waitUntil(
   caches.open(CACHE).then(cache=>cache.addAll(CORE)).then(()=>self.skipWaiting())

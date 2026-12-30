@@ -10,6 +10,9 @@
   <script defer src="/static/assets/three/three.min.js"></script>
   <script defer src="/static/assets/three/GLTFLoader.js"></script>
   <script defer src="/static/assets/three/OrbitControls.js"></script>
+  <script defer src="/static/assets/structures.js"></script>
+  <script defer src="/static/assets/specimens.js"></script>
+  <script defer src="/static/assets/views.js"></script>
   <script defer src="/static/assets/lab.js"></script>
   <script>
     // Hide ECG Loader once booted
@@ -51,7 +54,7 @@
 
   
     // Remote Auto-Update Check (Old APK detects new version/website updates automatically)
-    const CURRENT_APK_CODE = 3;
+    const CURRENT_APK_CODE = 4;
     async function checkAppUpdate() {
       try {
         const res = await fetch(`${API}/api/app-version?t=${Date.now()}`, { cache: "no-store" });
@@ -309,20 +312,33 @@
       background: rgba(6, 9, 17, 0.38); padding: 2px 8px; border-radius: 6px; margin-bottom: 4px;
     }
 
-      #plate {position:absolute;inset:0;margin:auto;width:min(94%,43vh);max-height:96%;aspect-ratio:1;background:url(/static/assets/atlas.webp) 0 0/300% 300%;border-radius:12px}
-    .lab-stage {height:clamp(300px,46vh,520px);min-height:0;overflow:visible;margin-bottom:86px}
-    .lab-hud-bottom {bottom:auto;top:calc(100% + 8px)}
-    .lab-hud-top {top:4px;left:4px;right:4px}
-    .lab-btn {min-height:34px}
-    #parts {width:100%;padding:10px;border-radius:10px}
-    #labStatus {font-size:12px;line-height:1.5;margin:8px 0;color:var(--muted)}
-    #labStatus a {color:var(--cyan)}
-    #plate {clip-path:inset(0)}
-    .lab-hud-bottom,.lab-hud-top {z-index:2}
-    #plateFrame {position:absolute;inset:0;overflow:hidden;border-radius:18px;background:#030918}
-    #modelPills {scrollbar-width:none}
+    #view-lab3d [hidden] {display:none!important}
+    .lab-stage {height:clamp(260px,39svh,480px);min-height:0;background:radial-gradient(ellipse at 50% 45%,#1a3350,#070f20 74%)}
+    #threeCanvas {position:relative}
+    #plateFrame {position:absolute;inset:0;display:grid;place-items:center;background:#030918}
+    #plate {width:min(95%,37vh);aspect-ratio:1;background:url(/static/assets/atlas.webp) 0 0/300% 300%}
+    #modelPills {scrollbar-width:none;margin-bottom:6px}
     #modelPills::-webkit-scrollbar {display:none}
-    .lab-btn[hidden],#parts[hidden] {display:none}
+    #tools3d {display:flex;gap:5px;flex-wrap:wrap;margin:10px 0}
+    #tools3d button {flex:auto;padding:7px 6px;min-height:34px}
+    #pins {position:absolute;inset:0;pointer-events:none}
+    .partPin {position:absolute;pointer-events:auto;transform:translate(-50%,-50%);border-radius:50%;width:26px;height:26px;background:#071023;color:white;border:2px solid var(--sw);font-size:12px;font-weight:800;box-shadow:0 0 0 1px white,0 2px 9px #0009;cursor:pointer}
+    #visibleParts {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px}
+    .partRow {border:1px solid var(--border-soft);border-radius:10px;background:var(--card);display:flex;align-items:center;gap:9px;text-align:left;padding:9px;color:inherit;cursor:pointer;line-height:1.35;font:inherit;font-size:13px;overflow-wrap:anywhere}
+    .partRow:hover,.partRow[aria-pressed="true"] {border-color:var(--sw);background:color-mix(in srgb,var(--sw) 13%,var(--card))}
+    .partRow i,#partTitle i {flex:none;width:14px;height:14px;border-radius:5px;background:var(--sw);border:1px solid #ffffff50}
+    .partRow code,#partTitle code {font-size:11px;color:var(--muted);margin-left:auto}
+    #visibleParts .partRow {font-size:11px;font-weight:600;padding:6px}
+    #visibleParts b {flex:none;display:grid;place-items:center;width:20px;height:20px;border:2px solid var(--sw);border-radius:50%}
+    #selectedPart,#partTitle,#catalogHeader {display:flex;align-items:center;gap:7px}
+    #selectedPart {flex-wrap:wrap;background:var(--card);border:1px solid var(--border);padding:10px;border-radius:14px;margin-bottom:7px}
+    #partTitle {width:100%;font-size:14px;font-weight:700;overflow-wrap:anywhere}
+    #catalogHeader {justify-content:space-between;font-size:13px;margin:12px 0 8px}
+    #findPart {width:60%;padding:9px 10px;background:var(--card);border:1px solid var(--border-soft);color:inherit;border-radius:10px;font-size:13px}
+    #parts {display:grid;gap:4px;max-height:310px;overflow:auto;scrollbar-width:thin}
+    #labStatus {font-size:12px;line-height:1.6;margin:10px 0;color:var(--muted)}
+    #labStatus a {color:var(--cyan)}
+    @media(min-width:760px){#parts{grid-template-columns:repeat(2,minmax(0,1fr))}#visibleParts{grid-template-columns:repeat(4,minmax(0,1fr))}}
     .home-cta-row {flex-wrap:wrap}
     </style>
 </head>
@@ -484,35 +500,47 @@
 
     <!-- 3D LAB -->
     <section id="view-lab3d" class="view">
-      <div class="section-title">Practical Lab · Anatomy Atlas</div>
+      <div class="section-title">3D anatomy · Tap a part to identify it</div>
       <div class="pills" id="modelPills">
-        <button class="pill active" onclick="lab.showPlate('heart', this)">Heart</button>
-        <button class="pill" onclick="lab.showPlate('lungs', this)">Lungs</button>
-        <button class="pill" onclick="lab.showPlate('brain', this)">Brain</button>
-        <button class="pill" onclick="lab.showPlate('kidney', this)">Kidney</button>
-        <button class="pill" onclick="lab.showPlate('eye', this)">Eye</button>
-        <button class="pill" onclick="lab.showPlate('bone', this)">Osteology</button>
-        <button class="pill" onclick="lab.showPlate('stomach')">Stomach</button>
-        <button class="pill" onclick="lab.showPlate('microbe', this)">Microbe</button>
+        <button class="pill active" onclick="lab.load('heart')">Heart</button>
+        <button class="pill" onclick="lab.load('lungs', this)">Lungs</button>
+        <button class="pill" onclick="lab.load('brain', this)">Brain</button>
+        <button class="pill" onclick="lab.load('kidney', this)">Kidney</button>
+        <button class="pill" onclick="lab.load('eye', this)">Eye</button>
+        <button class="pill" onclick="lab.load('bone', this)">Pelvis</button>
+        <button class="pill" onclick="lab.load('stomach')">Stomach</button>
+        <button class="pill" onclick="lab.load('microbe', this)">Microbe</button>
       </div>
       <div class="lab-stage">
-        <div id="plateFrame"><div id="plate" role="img" aria-label="Selected anatomical illustration"></div></div><canvas style="position:relative" id="threeCanvas"></canvas>
-        <div class="lab-hud-top">
-          <span class="hud-badge" id="modelBadge">Heart • 72 BPM</span>
-          <span class="hud-badge" id="xrayBadge">Surface View</span>
-        </div>
-        <div class="lab-hud-bottom">
-          <button class="lab-btn active" id="viewMode" onclick="lab.explore()">Explore 3D</button>
-          <button class="lab-btn" id="btnAutoRot" onclick="lab.rotate()">Auto-Rotate</button>
-          <button class="lab-btn" id="btnXray" onclick="lab.slice()">Section</button>
-          <button class="lab-btn" onclick="lab.zoom(-0.8)">Zoom +</button>
-          <button class="lab-btn" onclick="lab.zoom(0.8)">Zoom −</button>
-          <button class="lab-btn" onclick="lab.reset()">Reset</button>
-        </div>
+        <div id="plateFrame"><div id="plate" role="img" aria-label="Selected illustration"></div></div>
+        <img id="preview3d" alt="Numbered anatomical model preview" hidden style="width:100%;height:100%;object-fit:contain">
+        <canvas id="threeCanvas" aria-label="Rotatable model. Tap a structure to identify it."></canvas>
+        <div id="pins"></div>
+        <div class="lab-hud-top"><span class="hud-badge" id="modelBadge"></span><span class="hud-badge" id="xrayBadge"></span></div>
       </div>
-      <select id="parts" aria-label="Isolate structure" hidden></select>
+      <div id="tools3d">
+        <button class="lab-btn" id="viewMode" onclick="lab.explore()">Illustration</button>
+        <button class="lab-btn" id="btnAutoRot" onclick="lab.rotate()">Rotate</button>
+        <button class="lab-btn" id="btnXray" onclick="lab.slice()">Section</button>
+        <button class="lab-btn" onclick="lab.zoom(-1)" aria-label="Zoom in">＋</button>
+        <button class="lab-btn" onclick="lab.zoom(1)" aria-label="Zoom out">−</button>
+        <button class="lab-btn" onclick="lab.reset()">Reset</button>
+      </div>
+      <div id="anatomyPanel">
+        <div id="selectedPart" hidden>
+          <div id="partTitle" aria-live="polite"></div>
+          <button class="lab-btn" id="isolate" onclick="lab.isolate()">Isolate</button>
+          <button class="lab-btn" onclick="lab.reset()">All parts</button>
+        </div>
+        <div id="visibleParts" aria-label="Visible landmarks"></div>
+        <div id="catalogHeader">
+          <strong id="partCount"></strong>
+          <input id="findPart" type="search" autocomplete="off" placeholder="Search parts or #HEX" aria-label="Search structures by name or color">
+        </div>
+        <div id="parts" aria-label="All model structures"></div>
+      </div>
       <div id="labStatus" role="status"></div>
-      <div class="lab-label-box" id="modelInfoBox">Drag with 1 finger to rotate 360° • Pinch / scroll to zoom. Zooming close enables translucent X-Ray internal reveal.</div>
+      <div class="lab-label-box" id="modelInfoBox" hidden></div>
     </section>
 
     <!-- OFFLINE -->
@@ -1049,7 +1077,8 @@
     function openPractical3D(id) {
       const p = state.practicals.find(p=>p.id===id);
       switchView("lab3d");
-      lab.showPlate(p.model_3d_key);
+      lab.load(p.model_3d_key);
+      document.getElementById("modelInfoBox").hidden=false;
       document.getElementById("modelInfoBox").textContent = [p.title,p.summary,p.viva_notes,p.reagents_or_tools].filter(Boolean).join(" • ");
     }
 

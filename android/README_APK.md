@@ -1,4 +1,4 @@
-# BETA Android 2.4.0
+# BETA Android 2.5.0
 
 The website serves the signed preview at `/download/android.apk`. The preview is for testing. It installs alongside the 2.3 preview with independent storage. It is signed with a temporary key. Production distribution requires your own stable signing key. An existing install signed with another key cannot be upgraded in place.
 

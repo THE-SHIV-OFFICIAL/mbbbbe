@@ -5,7 +5,7 @@ A complete, **free-for-all**, dark-mode **MBBS Study Ecosystem** with:
 - **Split-Screen Lecture Player** (glowing HD video player on top + synchronized PDF/study notes below, quality selector, speed, download, fullscreen)
 - **Complete 1st–4th Year MBBS Menu** with chapter-wise search & filtering
 - **Dedicated Practicals Section** covering every MBBS subject & practical paper
-- **Anatomy atlas** with eight AI-generated orientation illustrations, plus six rotatable Human Reference Atlas models with selectable structures and cross sections. Stomach and microbe have illustration views only. The bone tab pairs a femur illustration with a 3D pelvis. These are learning aids, not diagnostic images.
+- **Anatomy atlas** with eight AI-generated orientation illustrations, plus six rotatable Human Reference Atlas models with selectable structures and cross sections. Stomach and bacterial cell are interactive schematic teaching models. The lab opens in 3D with numbered landmarks, searchable names, study colors, and isolation. When WebGL is unavailable a static preview retains the matching color key. The bone tab pairs a femur illustration with a 3D pelvis. These are learning aids, not diagnostic images.
 - **Student Profile** (Name, Year, Course: MBBS / BDS / BAMS / BHMS / BSc Nursing / Pharmacy / Other)
 - **Telegram Bot + Userbot Auto-Indexer** that listens to a Telegram channel and automatically categorizes & pushes videos, photos, and PDF notes into the API chapter-wise
 - **Production Pipeline** (`pipeline/`) integrating **FFmpeg**, **Whisper**, **Earshot**, **Remotion**, **Openverse**, **MotionMaxxing**, and **Shotcraft** presets
