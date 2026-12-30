@@ -34,6 +34,7 @@ userbot = Client(
     api_id=API_ID,
     api_hash=API_HASH,
     session_string=SESSION_STRING,
+    max_concurrent_transmissions=4,
     in_memory=True,
 )
 
@@ -266,8 +267,7 @@ async def poll_manual_jobs():
         await asyncio.sleep(15)
 
 
-async def run_all():
-    await userbot.start()
+async def warm_dialogs():
     print("[USERBOT] Warming Telegram dialog cache...", flush=True)
     try:
         count = 0
@@ -277,6 +277,11 @@ async def run_all():
     except Exception as exc:
         print(f"[USERBOT WARN] Dialog warmup failed: {exc}", flush=True)
     print(f"BETA Userbot running: Auto-Index + Manual Index Poller -> {API_BASE_URL}", flush=True)
+
+
+async def run_all():
+    await userbot.start()
+    await warm_dialogs()
     asyncio.create_task(poll_manual_jobs())
     from pyrogram import idle
     await idle()

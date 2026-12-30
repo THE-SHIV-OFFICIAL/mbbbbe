@@ -32,7 +32,7 @@ Open `http://localhost:8000` for the BETA App and `http://localhost:8000/docs` f
 2. Create a new project on Railway -> **Deploy from GitHub Repo**.
 3. `railway.json` and `Dockerfile` are auto-detected.
 4. Add environment variables from `.env.example` (especially `API_SECRET_KEY`, `BOT_TOKEN`, `API_ID`, `API_HASH`, `SOURCE_CHANNEL_ID`).
-5. Optional: Add a second service using the same repo with start command: `python -m bot.userbot` (for real-time channel auto-indexing).
+5. The unified launcher starts the indexing client for streaming. Use a single Railway replica.
 
 ### 2. VPS (Ubuntu / Docker Compose)
 ```bash
@@ -63,7 +63,7 @@ git push heroku main
 2. Add your source channel ID to `SOURCE_CHANNEL_ID` (e.g., `-1001234567890`).
 3. Start the bot (`python -m bot.bot`) and userbot (`python -m bot.userbot`).
 4. Any video, PDF, or photo posted in the source channel is automatically parsed for **Year / Subject / Chapter** and indexed into `POST /api/index`.
-5. Set OWNER_ID. Use `/manualindex -1001234567890 0` for the whole channel or add start and end IDs. The userbot account needs access to the channel. Indexed Telegram post URLs open in Telegram. Use direct media URLs for in-page playback.
+5. Set OWNER_ID. Use `/manualindex -1001234567890 0` for the whole channel or add start and end IDs. The userbot account needs access to the channel. The website plays eligible channel videos inline. See Website playback below.
 6. In unified mode the workers call localhost. For separate services set RUN_BOTS_IN_WEB=false, share a strong API_SECRET_KEY and set INTERNAL_API_URL to the reachable API origin. Use a persistent database or mount /app/data before relying on history across deployments. Run a single index worker.
 
 ---
@@ -77,3 +77,11 @@ The models are Human Reference Atlas v1.2, HuBMAP, CC BY 4.0. The viewer changes
 ## Support & Owner
 - Support Channel: [t.me/betabot_hub](https://t.me/betabot_hub)
 - Owner: [t.me/sukoon_s](https://t.me/sukoon_s)
+
+## Website playback
+
+Use `python start.py` with one web worker, RUN_BOTS_IN_WEB=true, API_ID, API_HASH and SESSION_STRING. The API and indexer share one Pyrogram client. Do not run another userbot with the same session. In split deployments the web service needs its own authorized session and BETA_EMBED_INDEXER=1. Do not run two manual pollers against the same queue.
+
+Check `/api/health` for `telegram_stream_ready`. The API serves indexed Telegram attachments at `/api/stream/{item_id}` with GET, HEAD and single byte ranges. Existing indexed rows retain their Telegram references. Set PUBLIC_APP_URL to the external HTTPS origin for a custom domain. Browser playback depends on the container and codec. H.264/AAC MP4 is a useful export format. No transcoding is performed.
+
+Only index content you have permission to share. Public indexed channel posts are available to site visitors. Private channels are excluded unless their numeric IDs are explicitly listed in STREAM_CHANNEL_IDS (comma-separated). Adding a private channel makes its indexed attachments public to all site visitors. Protected posts and direct messages are excluded. The demo rows are sample files, not medical lessons.

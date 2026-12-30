@@ -2,7 +2,7 @@
 Unified Railway Launcher for BETA:
 - Always starts FastAPI web/API server on $PORT
 - Automatically starts Telegram Bot (`python -m bot.bot`) if BOT_TOKEN is set
-- Automatically starts Userbot Auto-Indexer (`python -m bot.userbot`) if SESSION_STRING, API_ID & API_HASH are set
+- Automatically starts the shared indexer and streaming client if SESSION_STRING, API_ID & API_HASH are set
 - Set RUN_BOTS_IN_WEB=false if you prefer running separate Railway services for Bot & Userbot.
 """
 import os
@@ -36,8 +36,8 @@ def main():
             and os.getenv("API_ID", "").strip()
             and os.getenv("API_HASH", "").strip()
         ):
-            print("[START] SESSION_STRING detected -> starting Userbot Auto-Indexer (bot.userbot)...")
-            procs.append(subprocess.Popen([sys.executable, "-m", "bot.userbot"]))
+            print("[START] SESSION_STRING detected -> sharing one Telegram client for indexing and streaming...")
+            os.environ["BETA_EMBED_INDEXER"] = "1"
         else:
             print("[START] SESSION_STRING / API_ID / API_HASH not set -> skipping Userbot.")
 

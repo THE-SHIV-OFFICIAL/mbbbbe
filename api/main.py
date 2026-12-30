@@ -1,4 +1,8 @@
 import os
+import asyncio
+import logging
+from fastapi import Request
+from api.stream import indexed_post, stream_post, telegram_link
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy.exc import IntegrityError
 import random
@@ -40,7 +44,7 @@ app.add_middleware(
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
-    expose_headers=["Retry-After"],
+    expose_headers=["Retry-After", "Content-Range", "Accept-Ranges"],
 )
 
 
@@ -78,6 +82,48 @@ def init_db_and_seed():
 @app.on_event("startup")
 def on_startup():
     init_db_and_seed()
+
+
+async def embedded_indexer():
+    # Pyrogram and the HTTP streams must share an event loop and session.
+    from bot.userbot import userbot, warm_dialogs, poll_manual_jobs
+    while True:
+        try:
+            await userbot.start()
+            try:
+                await warm_dialogs()
+                app.state.telegram = userbot
+                await poll_manual_jobs()
+            finally:
+                app.state.telegram = None
+                await userbot.stop()
+        except Exception as error:
+            logging.error("Telegram unavailable (%s), retrying", type(error).__name__)
+            await asyncio.sleep(max(60, getattr(error, "value", 0) or 0)
+                                if type(error).__name__ == "FloodWait" else 60)
+
+
+def indexer_exit(task):
+    if not task.cancelled() and task.exception():
+        logging.error("Telegram worker stopped (%s)", type(task.exception()).__name__)
+
+
+@app.on_event("startup")
+async def start_indexer():
+    if os.getenv("BETA_EMBED_INDEXER") == "1":
+        if not all(os.getenv(k, "").strip() for k in ("API_ID", "API_HASH", "SESSION_STRING")):
+            logging.error("Missing Telegram settings. Streaming disabled.")
+            return
+        app.state.indexer = asyncio.create_task(embedded_indexer())
+        app.state.indexer.add_done_callback(indexer_exit)
+
+
+@app.on_event("shutdown")
+async def stop_indexer():
+    task = getattr(app.state, "indexer", None)
+    if task:
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
 
 
 # ── Schemas ───────────────────────────────────────────────────────────────────
@@ -147,6 +193,7 @@ def verify_api_key(x_api_key: Optional[str] = Header(default=None)):
 def health(db: Session = Depends(get_db)):
     return {
         "status": "ok",
+        "telegram_stream_ready": getattr(app.state, "telegram", None) is not None,
         "app": os.getenv("APP_NAME", "BETA"),
         "free_for_all": True,
         "support_channel": os.getenv("SUPPORT_CHANNEL_URL", "https://t.me/betabot_hub"),
@@ -180,6 +227,7 @@ def get_curriculum():
 
 @app.get("/api/media")
 def list_media(
+    request: Request,
     year: Optional[int] = Query(None, ge=1, le=4),
     subject: Optional[str] = None,
     chapter: Optional[str] = None,
@@ -216,11 +264,18 @@ def list_media(
         ids = [i.id for i in keys[offset:offset + limit]]
         page = {i.id: i for i in query.filter(MediaItem.id.in_(ids)).all()}
         items = [page[i] for i in ids if i in page]
+    # Absolute URLs also work in existing Android WebViews with a local origin.
+    domain = os.getenv("RAILWAY_PUBLIC_DOMAIN")
+    origin = (os.getenv("PUBLIC_APP_URL") or (f"https://{domain}" if domain else None)
+              or os.getenv("API_BASE_URL") or str(request.base_url)).rstrip("/")
+    def playable(row):
+        return f"{origin}/api/stream/{row.id}" if indexed_post(row) else row.file_url
+
     return [
         {
             "id": i.id, "title": i.title, "description": i.description, "media_type": i.media_type,
-            "year": i.year, "subject": i.subject, "chapter": i.chapter, "file_url": i.file_url,
-            "notes_pdf_url": i.notes_pdf_url, "quality_options": i.quality_options.split(",") if i.quality_options else ["720p"],
+            "year": i.year, "subject": i.subject, "chapter": i.chapter, "file_url": playable(i), "telegram_post": bool(indexed_post(i)), "demo": i.source == "seed_demo",
+            "notes_pdf_url": playable(i) if i.media_type == "pdf" and indexed_post(i) else i.notes_pdf_url, "quality_options": i.quality_options.split(",") if i.quality_options else ["720p"],
             "duration_sec": i.duration_sec, "file_size_mb": i.file_size_mb, "views": i.views, "downloads": i.downloads,
         }
         for i in items
@@ -517,8 +572,18 @@ def finish_index_job(job_id: int, indexed: int = 0, skipped: int = 0, status: st
 
 
 
+@app.api_route("/api/stream/{item_id}", methods=["GET", "HEAD"])
+async def web_stream(request: Request, item_id: int, db: Session = Depends(get_db)):
+    item = db.get(MediaItem, item_id)
+    if not item:
+        raise HTTPException(404, "Unknown lecture")
+    db.expunge(item)
+    db.close()
+    return await stream_post(request, item)
+
+
 @app.get("/api/download/{item_id}")
-async def download_media_item(item_id: int, kind: str = Query("video"), db: Session = Depends(get_db)):
+async def download_media_item(request: Request, item_id: int, kind: str = Query("video"), db: Session = Depends(get_db)):
     """Proxy download endpoint forcing Content-Disposition: attachment for cross-origin Video & PDF files."""
     item = db.query(MediaItem).filter(MediaItem.id == item_id).first()
     if not item:
@@ -536,9 +601,12 @@ async def download_media_item(item_id: int, kind: str = Query("video"), db: Sess
     if not src_url:
         raise HTTPException(status_code=404, detail="Download URL not available for this item")
 
-    # Telegram post links cannot be streamed directly without userbot session
-    if "t.me/" in src_url and not src_url.lower().endswith((".mp4", ".mkv", ".pdf", ".jpg", ".png", ".zip")):
-        return RedirectResponse(url=src_url, status_code=302)
+    if telegram_link(src_url):
+        if src_url != item.file_url or (kind.lower()=="pdf" and item.media_type=="video"):
+            raise HTTPException(404, "No separate notes attached")
+        db.expunge(item)
+        db.close()
+        return await stream_post(request, item, download=True)
 
     safe_title = re.sub(r"[^A-Za-z0-9._-]+", "_", (item.title or f"BETA_item_{item.id}")).strip("_")[:80]
     ext = default_ext

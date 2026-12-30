@@ -569,10 +569,11 @@
       <button class="icon-btn" onclick="closePlayer()">✕ Close</button>
     </div>
     <div class="video-stage"><div class="video-watermark">SHIV</div><video id="lectureVideo" controls playsinline preload="metadata"></video></div>
-    <div id="offlineStatus" class="offline-status"></div>
+    <div id="offlineStatus" role="status" class="offline-status"></div>
+    <button id="retryVideo" class="lab-btn" hidden onclick="openPlayer(state.activeItem,null,true)">Retry playback</button>
     <div class="player-controls-bar">
-      <div style="display:flex; gap:5px;">
-        <button onclick="skipVideo(-10)" title="Back 10 seconds">⏪ 10s</button><button onclick="skipVideo(10)" title="Forward 10 seconds">10s ⏩</button><select id="qualitySelect"><option>1080p HD</option><option selected>720p</option><option>480p</option><option>360p</option></select>
+      <div id="videoControls" style="display:flex; gap:5px;flex-wrap:wrap">
+        <button onclick="skipVideo(-10)" title="Back 10 seconds">⏪ 10s</button><button onclick="skipVideo(10)" title="Forward 10 seconds">10s ⏩</button>
         <select id="speedSelect" onchange="setVideoSpeed(this.value)"><option value="0.75">0.75x</option><option value="1" selected>1x</option><option value="1.25">1.25x</option><option value="1.5">1.5x</option><option value="2">2x</option></select>
       </div>
       <div style="display:flex; gap:5px; flex-wrap:wrap;">
@@ -598,7 +599,7 @@
     </div>
     <div class="notes-stage">
       <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
-        <strong style="font-size:13px; color:var(--cyan);">Synchronized PDF Notes</strong>
+        <strong style="font-size:13px; color:var(--cyan);">Lecture notes</strong>
         <a id="downloadNotesBtn" class="btn btn-outline" style="padding:4px 10px; font-size:11px;" href="#" download>⬇ PDF to Phone</a>
       </div>
       <div class="pdf-watermark">SHIV</div><iframe id="notesFrame" class="notes-iframe" src="about:blank"></iframe>
@@ -675,7 +676,7 @@
       const st = document.getElementById("offlineStatus");
       st.style.display = "block"; st.textContent = "Saving to offline storage...";
       try {
-        const res = await fetch(item.file_url); if (!res.ok) throw new Error();
+        const res = await fetch(item.file_url); if (!res.ok || res.headers.get("content-type")?.includes("text/html")) throw new Error();
         const blob = await res.blob();
         let pdfBlob = null;
         if (item.notes_pdf_url && item.notes_pdf_url !== item.file_url) {
@@ -896,7 +897,7 @@
           <div class="grid-3">
             ${list.map((it, idx) => `
               <div class="card" onclick="openPlayer(state.media.find(m=>m.id===${it.id}))">
-                <h3>${esc(it.title)}</h3>
+                <h3>${it.demo ? "Demo · " : ""}${esc(it.title)}</h3>
                 <p>${esc(it.subject)} • ${esc(it.chapter)}</p>
                 <div class="tag-row"><span class="tag">${it.media_type.toUpperCase()}</span><span class="tag violet">${it.media_type==="video" ? "Lec "+list.slice(0,idx+1).filter(m=>m.media_type==="video").length : "Material"}</span><span class="tag green">Open</span></div>
               </div>`).join("")}
@@ -1052,46 +1053,101 @@
       document.getElementById("modelInfoBox").textContent = [p.title,p.summary,p.viva_notes,p.reagents_or_tools].filter(Boolean).join(" • ");
     }
 
-    // Player
-    async function openPlayer(item, offlineRec = null) {
-      if (/^https?:\/\/(t\.me|telegram\.me)\//i.test(item.file_url)) {
-        window.location.assign(item.file_url);
-        return;
-      }
-      state.activeItem = item;
-      if (state.activeBlobUrl) { URL.revokeObjectURL(state.activeBlobUrl); state.activeBlobUrl = null; }
-      document.getElementById("playerOverlay").classList.add("open");
-      document.getElementById("playerTitle").textContent = item.title;
-      document.getElementById("playerMeta").textContent = `Year ${item.year} • ${item.subject} • ${item.chapter}`;
-      const video = document.getElementById("lectureVideo");
-      const st = document.getElementById("offlineStatus");
-      const saved = offlineRec || await getOfflineRec(item.id).catch(() => null);
-      if (state.activeItem !== item) return;
+    // Use the API for indexed posts, including older cached Telegram URLs.
+    function playbackItem(item) {
+      const isPost = item.telegram_post || /^https?:\/\/(?:www\.)?(?:t\.me|telegram\.me)\//i.test(item.file_url);
+      if (!isPost) return item;
+      const url = API + "/api/stream/" + item.id;
+      return {...item, telegram_post:true, file_url:url,
+        notes_pdf_url:item.media_type==="pdf" ? url : item.notes_pdf_url};
+    }
+
+    function clearPlayer() {
+      const video=document.getElementById("lectureVideo");
+      video.onerror=null;
+      video.onloadedmetadata=null;
       video.pause();
       video.removeAttribute("src");
-      document.getElementById("downloadVideoBtn").style.display=item.media_type==="video"?"":"none";
-      if (saved && saved.mediaBlob) {
-        st.style.display = "block"; st.textContent = "Playing Offline from device cache.";
-        state.activeBlobUrl = URL.createObjectURL(saved.mediaBlob);
-        video.style.display = item.media_type === "video" ? "block" : "none";
-        if (item.media_type === "video") { video.src = state.activeBlobUrl; video.play().catch(() => {}); }
-      } else {
-        st.style.display = "none";
-        video.style.display = item.media_type === "video" ? "block" : "none";
-        if (item.media_type === "video") { video.src = item.file_url; video.play().catch(() => {}); } else video.pause();
+      video.load();
+      document.getElementById("notesFrame").src="about:blank";
+      for (const key of ["activeBlobUrl","notesBlobUrl"]) {
+        if (state[key]) URL.revokeObjectURL(state[key]);
+        state[key]=null;
       }
-      document.getElementById("downloadVideoBtn").href = item.id ? `${API}/api/download/${item.id}?kind=video` : item.file_url;
-      const pdfUrl = (saved && saved.pdfBlob) ? URL.createObjectURL(saved.pdfBlob) : (item.media_type==="video" ? item.notes_pdf_url : (state.activeBlobUrl || item.file_url));
-      document.getElementById("downloadNotesBtn").style.display=pdfUrl?"":"none";
-      document.getElementById("downloadNotesBtn").href = (saved && saved.pdfBlob) ? pdfUrl : (item.id ? `${API}/api/download/${item.id}?kind=pdf` : pdfUrl);
-      document.getElementById("notesFrame").src = pdfUrl || "about:blank";
-      document.getElementById("notesText").textContent = item.description || "";
+      document.getElementById("retryVideo").hidden=true;
     }
-    function closePlayer() { state.activeItem=null; document.getElementById("notesFrame").src="about:blank"; const v = document.getElementById("lectureVideo"); v.pause(); v.src = ""; document.getElementById("playerOverlay").classList.remove("open"); }
-    
+
+    async function openPlayer(original, offlineRec = null, retry = false) {
+      clearPlayer();
+      const item=playbackItem(original);
+      state.activeItem=item;
+      const video=document.getElementById("lectureVideo");
+      const status=document.getElementById("offlineStatus");
+      const isVideo=item.media_type==="video";
+      const info=message=>{
+        status.style.display=message?"block":"none";
+        status.textContent=message;
+      };
+      document.getElementById("playerOverlay").classList.add("open");
+      document.getElementById("playerTitle").textContent=item.title;
+      document.getElementById("playerMeta").textContent='Year '+item.year+' • '+item.subject+' • '+item.chapter;
+      document.querySelector(".video-stage").style.display=isVideo?"block":"none";
+      document.getElementById("videoControls").style.display=isVideo?"flex":"none";
+      document.getElementById("downloadVideoBtn").style.display=isVideo?"":"none";
+      document.getElementById("downloadVideoBtn").href=API+"/api/download/"+item.id+"?kind=video";
+      document.getElementById("notesText").textContent=item.description || "";
+      info(isVideo?"Loading video…":"");
+      const saved=retry?null:(offlineRec || await getOfflineRec(item.id).catch(()=>null));
+      if (state.activeItem!==item) return;
+      if (saved?.mediaBlob) state.activeBlobUrl=URL.createObjectURL(saved.mediaBlob);
+      if (saved?.pdfBlob) state.notesBlobUrl=URL.createObjectURL(saved.pdfBlob);
+      const notes=isVideo?(state.notesBlobUrl || item.notes_pdf_url):(state.activeBlobUrl || item.file_url);
+      const frame=document.getElementById("notesFrame");
+      const dl=document.getElementById("downloadNotesBtn");
+      dl.style.display=notes?"":"none";
+      dl.textContent=item.media_type==="photo"?"↓ Photo":"↓ PDF";
+      dl.href=state.notesBlobUrl || API+"/api/download/"+item.id+"?kind="+(item.media_type==="photo"?"photo":"pdf");
+      frame.style.display=notes?"block":"none";
+      document.querySelector(".pdf-watermark").style.display=notes?"block":"none";
+      frame.src=notes||"about:blank";
+      if (!isVideo) return;
+      video.onloadedmetadata=()=>{
+        video.playbackRate=Number(document.getElementById("speedSelect").value);
+        info(state.activeBlobUrl?"Playing from offline storage":"");
+      };
+      video.onerror=async()=>{
+        let message="Unable to play this video. Retry or download the original file.";
+        if (item.telegram_post && !state.activeBlobUrl) {
+          try {
+            const response=await fetch(item.file_url,{method:"HEAD",cache:"no-store"});
+            message=({
+              403:"This channel or protected post is unavailable for web playback.",
+              404:"This lecture is missing. Refresh the lecture list.",
+              415:"Unsupported video format.",
+              429:"Server busy. Please retry after a short wait.",
+              502:"Telegram could not supply this lecture. Retry shortly.",
+              503:"The Telegram streaming worker is offline. Retry shortly."
+            })[response.status] || message;
+          } catch (_) {message="Connection failed. Check your network and retry.";}
+        }
+        if (state.activeItem!==item) return;
+        info(message);
+        document.getElementById("retryVideo").hidden=false;
+      };
+      video.src=state.activeBlobUrl || item.file_url;
+      video.play().catch(err=>{
+        if (err.name==="NotAllowedError" && state.activeItem===item) info("Tap Play to begin.");
+      });
+    }
+    function closePlayer() {
+      state.activeItem=null;
+      clearPlayer();
+      document.getElementById("playerOverlay").classList.remove("open");
+    }
+
     function skipVideo(deltaSec) {
       const v = document.getElementById("lectureVideo");
-      if (!v) return;
+      if (!v || !v.readyState) return;
       v.currentTime = Math.max(0, Math.min(v.duration || Infinity, (v.currentTime || 0) + deltaSec));
     }
     function setVideoSpeed(s) { document.getElementById("lectureVideo").playbackRate = parseFloat(s); }
