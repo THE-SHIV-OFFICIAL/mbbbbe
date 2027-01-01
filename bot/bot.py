@@ -312,7 +312,13 @@ async def cmd_manualindex(_, message: Message):
             f"Live progress will appear in owner DM and the configured logger when the worker starts."
         )
     else:
-        await message.reply_text(f"Failed to queue job: {r.status_code} {r.text}")
+        try:
+            detail = r.json().get("detail")
+        except (ValueError, AttributeError):
+            detail = None
+        if r.status_code not in (409, 422) or not isinstance(detail, str):
+            detail = "Check the index API and worker logs."
+        await message.reply_text(f"Index not queued ({r.status_code}) · {detail}", parse_mode=None)
 
 
 

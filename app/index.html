@@ -853,6 +853,9 @@
         let error = "Connection failed", delay = 2000 * (attempt+1);
         try {
           const response = await fetch(url,{signal:controller.signal,cache:"no-store"});
+          if (response.headers.get("Content-Type")?.includes("text/html")) {
+            throw new Error("Browser verification required. Reload the site in your browser.");
+          }
           if (response.ok) {
             const page = await response.json();
             if (!Array.isArray(page)) throw new Error("Invalid lecture data");
@@ -862,7 +865,11 @@
           if (![429,502,503,504].includes(response.status)) throw new Error(error);
           const raw=response.headers.get("Retry-After");
           if (raw) delay=Math.max(delay,(/^\d+$/.test(raw)?Number(raw)*1000:Date.parse(raw)-Date.now()) || 0);
-          if (response.status===429) retryAfter=Date.now()+delay;
+          if (response.status===429) {
+            if (!raw) delay=60000;
+            retryAfter=Date.now()+delay;
+            throw new Error("Lecture access limited (429) · Retry in "+Math.ceil(delay/1000)+"s");
+          }
         } catch (err) {
           if (signal.aborted || err.name==="Error") throw err;
           if (err.name==="AbortError") error="Lecture request timed out";

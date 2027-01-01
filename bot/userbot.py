@@ -105,7 +105,7 @@ async def push_to_api(message: Message, notify=True) -> dict:
 
     copied = await relay.copy(message)
     if isinstance(copied, str):
-        return {"status": copied}
+        return {"status": copied, "media_type": media_type}
     caption = message.caption or ""
     year, subject, chapter, title = parse_metadata(caption, filename=filename)
 
@@ -237,6 +237,14 @@ async def run_manual_index_job(job: dict):
         ticker = asyncio.create_task(progress.live(client))
         try:
             await ensure_peer_cached(chat_id)
+            if os.getenv("ARCHIVE_CHANNEL", "").strip():
+                source = await userbot.get_chat(chat_id)
+                if source.id not in sources:
+                    raise TransferError("Source not approved in STREAM_CHANNEL_IDS")
+                if source.has_protected_content:
+                    raise TransferError("Source restricts saving. Use shareable originals instead.")
+                if source.id == await relay.resolve(os.environ["ARCHIVE_CHANNEL"].strip()):
+                    raise TransferError("Source and destination must be different")
             async for msg in userbot.get_chat_history(chat_id, offset_id=end_id + 1 if end_id and end_id < 2147483647 else 0):
                 if end_id and msg.id > end_id:
                     continue
@@ -248,7 +256,8 @@ async def run_manual_index_job(job: dict):
                     if result.get("status") == "error":
                         raise RuntimeError(f"API HTTP {result.get('code')} at message {msg.id}")
                 progress.record(msg.id, result)
-            progress.status = "Completed"
+            progress.complete()
+            print(f"[INDEX {job['id']}] {progress.status} {dict(progress.reasons)}", flush=True)
         except Exception as exc:
             reason = str(exc) if type(exc) is RuntimeError and str(exc).startswith("API HTTP") else type(exc).__name__
             if isinstance(exc, INVALID_SESSION):
@@ -268,7 +277,7 @@ async def run_manual_index_job(job: dict):
                 headers={"X-API-Key": API_SECRET_KEY},
                 params={"indexed": sum(progress.counts.values()),
                         "skipped": progress.skipped + progress.duplicates,
-                        "status": "done" if progress.status == "Completed" else "failed"})
+                        "status": "done" if progress.status in ("Completed", "Already indexed") else "failed"})
             finished.raise_for_status()
         except httpx.HTTPError:
             progress.status = "Result not saved · API unavailable"
@@ -283,12 +292,44 @@ async def poll_manual_jobs():
     from api.mongo_sync import archive_worker
     archive = asyncio.create_task(archive_worker(userbot, "telegram_userbot"))
     probe = asyncio.create_task(check_archive())
+    inspection = asyncio.create_task(inspect_sources())
     try:
         await poll_jobs()
     finally:
         archive.cancel()
         probe.cancel()
-        await asyncio.gather(archive, probe, return_exceptions=True)
+        inspection.cancel()
+        await asyncio.gather(archive, probe, inspection, return_exceptions=True)
+
+
+async def inspect_sources():
+    """Read only a small sample. Never send, download or log post contents."""
+    address = os.getenv("ARCHIVE_CHANNEL", "").strip()
+    if not address:
+        return
+    target = None
+    try:
+        target = await relay.resolve(address)
+        member = await userbot.get_chat_member(target, "me")
+        print("[INDEX CHECK] destination role", member.status.name,
+              "posting", getattr(member.privileges, "can_post_messages", None), flush=True)
+    except Exception as exc:
+        print("[INDEX CHECK] destination", type(exc).__name__, flush=True)
+    for source in sources:
+        try:
+            chat = await userbot.get_chat(source)
+            counts = dict(posts=0, videos=0, documents=0, photos=0, protected_media=0)
+            async for msg in userbot.get_chat_history(source, limit=30):
+                counts["posts"] += 1
+                if msg.video or msg.document or msg.photo:
+                    key = "videos" if msg.video else "documents" if msg.document else "photos"
+                    counts[key] += 1
+                    if msg.has_protected_content or msg.chat.has_protected_content:
+                        counts["protected_media"] += 1
+            print("[INDEX CHECK]", str(source)[-4:], "protected", bool(chat.has_protected_content),
+                  "same_destination", source == target, counts, flush=True)
+        except Exception as exc:
+            print("[INDEX CHECK]", str(source)[-4:], type(exc).__name__, flush=True)
 
 
 async def check_archive():

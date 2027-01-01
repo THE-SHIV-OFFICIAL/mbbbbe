@@ -1,5 +1,6 @@
 """One editable Telegram status per recipient for a manual history scan."""
 import asyncio
+from collections import Counter
 from datetime import datetime, timedelta, timezone
 import time
 
@@ -28,6 +29,8 @@ class Progress:
         self.counts = dict(video=0, pdf=0, photo=0)
         self.catalog = self.copied = 0
         self.status = "Scanning"
+        self.reasons = Counter()
+        self.detected = Counter()
 
     def record(self, message_id, result):
         if self.top is None:
@@ -38,19 +41,37 @@ class Progress:
             self.copied += 1
         if result and result.get("mongo"):
             self.catalog += 1
-        if result is None:
+        if result and result.get("media_type"):
+            self.detected[result["media_type"]] += 1
+        if not result:
             self.skipped += 1
+            self.reasons["No attachment"] += 1
         elif result["status"] == "indexed_and_notified":
             self.counts[result["media_type"]] += 1
         elif result["status"] == "duplicate_skipped":
             self.duplicates += 1
         else:
             self.skipped += 1
+            label = {
+                "skipped_protected": "Protected",
+                "skipped_destination": "Same destination",
+                "skipped_unapproved": "Source not approved",
+                "skipped_unsupported": "Unsupported format",
+            }.get(result["status"], "Other")
+            self.reasons[label] += 1
+
+    def complete(self):
+        if any(self.counts.values()):
+            self.status = "Completed"
+        elif self.duplicates:
+            self.status = "Already indexed"
+        else:
+            self.status = "No files indexed"
 
     def text(self):
         elapsed = time.monotonic() - self.start
         now = datetime.now(IST)
-        done = self.status == "Completed"
+        done = self.status in ("Completed", "Already indexed", "No files indexed")
         fraction = 0
         if self.top is not None:
             fraction = (self.top - self.last + 1) / (self.top - self.first + 1)
@@ -66,14 +87,24 @@ class Progress:
             eta = f"~{duration(left)} · Finish {finish:%d %b %I:%M %p} IST"
         bar = "▰" * (pct // 10) + "▱" * (10 - pct // 10)
         c = self.counts
+        details = " · ".join(f"{label} {n}" for label, n in self.reasons.items())
+        if self.reasons["Protected"]:
+            details += "\nProtected files cannot be copied. Use originals you can share."
+        if self.reasons["Same destination"]:
+            details += "\nChoose a separate archive channel."
+        if self.reasons["Source not approved"]:
+            details += "\nCheck the source ID in STREAM_CHANNEL_IDS."
+        found = self.detected
         return (
             f"📚 BETA INDEX #{self.job['id']} · {self.status}\n"
             f"Channel {self.job['channel_id']}\n"
             f"{bar} {pct}% · ID range estimate\n"
             f"Scanned {self.scanned} posts · New files {sum(c.values())}\n\n"
-            f"🎬 Videos {c['video']}   📄 PDFs {c['pdf']}   🖼 Photos {c['photo']}\n"
+            f"Detected {found['video']} videos · {found['pdf']} PDFs · {found['photo']} photos\n"
+            f"New 🎬 Videos {c['video']}   📄 PDFs {c['pdf']}   🖼 Photos {c['photo']}\n"
             f"New channel copies {self.copied}\n"
             f"Duplicates {self.duplicates} · Skipped {self.skipped}\n\n"
+            + (details + "\n\n" if details else "")
             + (f"MongoDB entries {self.catalog} · /archive for file copies\n" if self.catalog else "")
             + f"Started {self.started:%I:%M:%S %p} IST\n"
             f"Updated {now:%d %b %I:%M:%S %p} IST\n"
