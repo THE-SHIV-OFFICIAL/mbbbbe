@@ -7,11 +7,11 @@ android {
     compileSdk 34
 
     defaultConfig {
-        applicationId "com.betamedical.app.preview26"
+        applicationId "com.betamedical.app.preview27"
         minSdk 24
         targetSdk 34
-        versionCode 5
-        versionName "2.6.0"
+        versionCode 6
+        versionName "2.7.0"
     }
 
     sourceSets.main.assets.srcDirs = ['../../app']
@@ -27,4 +27,3 @@ android {
         targetCompatibility JavaVersion.VERSION_17
     }
 }
-

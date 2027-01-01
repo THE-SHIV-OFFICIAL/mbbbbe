@@ -24,9 +24,6 @@
     setTimeout(hideBetaLoader, 900);
 
     // Enhance Video Color Grading
-    function toggleEnhancePanel() {
-      document.getElementById("enhancePanel").classList.toggle("open");
-    }
     function updateVideoFilter() {
       const b = document.getElementById("slBright").value;
       const c = document.getElementById("slContrast").value;
@@ -54,7 +51,7 @@
 
   
     // Remote Auto-Update Check (Old APK detects new version/website updates automatically)
-    const CURRENT_APK_CODE = 5;
+    const CURRENT_APK_CODE = 6;
     async function checkAppUpdate() {
       try {
         const res = await fetch(`${API}/api/app-version?t=${Date.now()}`, { cache: "no-store" });
@@ -217,10 +214,39 @@
     .player-header { display: flex; align-items: center; justify-content: space-between; padding: 10px 14px; border-bottom: 1px solid var(--border-soft); background: rgba(6,9,17,0.96); }
     .video-stage { width: 100%; background: #000; border-bottom: 2px solid var(--cyan); box-shadow: 0 0 28px rgba(0,229,255,0.35); }
     .video-stage video { width: 100%; max-height: 39vh; display: block; background: #000; }
-    .player-controls-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 7px; padding: 8px 12px; background: #0b1120; border-bottom: 1px solid var(--border-soft); }
-    .player-controls-bar select, .player-controls-bar button, .player-controls-bar a {
-      background: rgba(30,41,59,0.92); color: #f8fafc; border: 1px solid var(--border-soft); border-radius: 8px; padding: 5px 9px; font-size: 11.5px; text-decoration: none; cursor: pointer;
-    }
+    #deck {flex:none;isolation:isolate;overflow:hidden;aspect-ratio:16/9;min-height:164px;max-height:55vh;background:#000;border:0;box-shadow:none;color:white}
+    #deck video {height:100%;max-height:none;object-fit:contain}
+    #deck:fullscreen, #deck.expanded {width:100%;height:100%;max-height:none;aspect-ratio:auto}
+    #deck.expanded {position:fixed;inset:0;z-index:200}
+    #videoControls {position:absolute;inset:0;z-index:11;background:linear-gradient(#000b,transparent 36%,transparent 55%,#000d);transition:opacity .17s;touch-action:manipulation}
+    #deck.quiet #videoControls {opacity:0;pointer-events:none}
+    .deck-row {position:absolute;left:8px;right:8px;display:flex;align-items:center;pointer-events:none}
+    .deck-row :is(button,a,select) {display:inline-flex;align-items:center;justify-content:center;min-width:40px;height:40px;pointer-events:auto;background:transparent;border:0;color:white;font:600 12px system-ui;cursor:pointer;text-decoration:none;border-radius:24px;padding:0 6px;touch-action:manipulation}
+    #deck.quiet .deck-row>* {pointer-events:none}
+    .deck-row svg {width:21px;height:21px;stroke:currentColor;stroke-width:1.9;stroke-linejoin:round;stroke-linecap:round;fill:none;filter:drop-shadow(0 1px 2px #0006)}
+    .deck-row :is(button,a):active {background:#ffffff40}
+    .top-tools {top:2px;justify-content:flex-end}
+    #enhanceBtn {gap:5px;padding:0 10px;height:32px;border:1px solid #ffffff47;background:#0c172988}
+    #enhanceBtn svg {width:16px;color:#58f4ff}
+    .transport {top:48%;transform:translateY(-50%);justify-content:center;gap:clamp(20px,9vw,76px)}
+    .transport button {height:44px;width:44px;background:#0007}
+    .transport svg {height:30px;width:30px}
+    .transport text {font:700 12px system-ui;stroke:none;fill:white;text-anchor:middle}
+    #playToggle {width:52px;height:52px;background:#050a16b8;border:1px solid #ffffff45}
+    #playToggle svg {width:24px}
+    .lower-tools {bottom:18px}
+    #clock {font:600 12px system-ui;font-variant-numeric:tabular-nums;margin:0 auto 0 6px;text-shadow:0 1px 3px black}
+    #speedSelect {width:60px;appearance:none;text-align:center;text-align-last:center}
+    #speedSelect option {background:#0b1522}
+    #scrub {position:absolute;bottom:0;left:3%;width:94%;height:26px;margin:0;padding:0;accent-color:#34e7fc;cursor:pointer;touch-action:none}
+    #deck #enhancePanel {position:absolute;z-index:12;inset:0 0 0 auto;width:min(100%,390px);overflow:auto;background:#050b19ed;padding:8px 12px;overscroll-behavior:contain;color-scheme:dark}
+    #deck #enhancePanel .lab-btn {padding:6px 8px;font-size:11px;min-height:30px}
+    #deck .slider-row {margin-top:3px;min-height:25px;color:white}
+    #deck .slider-row input {min-width:0}
+    #deck:has(#enhancePanel.open) #videoControls {visibility:hidden}
+    .player-header strong {display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}
+    .player-header button {flex:none}
+    @media(orientation:landscape) and (max-height:500px){#deck {max-height:72vh}.player-header{padding:5px 12px}}
     .offline-status { font-size: 12px; color: var(--cyan); padding: 4px 12px; background: rgba(0,229,255,0.08); display: none; }
     .notes-stage { flex: 1; overflow-y: auto; background: #0a0f1d; padding: 14px; }
     .notes-iframe { width: 100%; height: 42vh; border: 1px solid var(--border-soft); border-radius: 12px; background: #fff; }
@@ -613,36 +639,49 @@
       </div>
       <button class="icon-btn" onclick="closePlayer()">✕ Close</button>
     </div>
-    <div class="video-stage"><div class="video-watermark">SHIV</div><video id="lectureVideo" controls playsinline preload="metadata"></video></div>
-    <div id="offlineStatus" role="status" class="offline-status"></div>
-    <button id="retryVideo" class="lab-btn" hidden onclick="openPlayer(state.activeItem,null,true)">Retry playback</button>
-    <div class="player-controls-bar">
-      <div id="videoControls" style="display:flex; gap:5px;flex-wrap:wrap">
-        <button onclick="skipVideo(-10)" title="Back 10 seconds">⏪ 10s</button><button onclick="skipVideo(10)" title="Forward 10 seconds">10s ⏩</button>
-        <select id="speedSelect" onchange="setVideoSpeed(this.value)"><option value="0.75">0.75x</option><option value="1" selected>1x</option><option value="1.25">1.25x</option><option value="1.5">1.5x</option><option value="2">2x</option></select>
+    <div class="video-stage" id="deck" role="group" aria-label="Lecture player" tabindex="0">
+      <div class="video-watermark">SHIV</div>
+      <video id="lectureVideo" playsinline preload="metadata"></video>
+      <div id="videoControls">
+        <div class="deck-row top-tools">
+          <button id="enhanceBtn" aria-expanded="false" aria-controls="enhancePanel" onclick="toggleEnhancePanel()">
+            <svg viewBox="0 0 24 24"><path d="M10 4q1 8 8 9-7 1-8 9-1-8-8-9 7-1 8-9ZM19 2v6m-3-3h6"/></svg>Enhance
+          </button>
+          <button aria-label="Save offline" title="Save offline" onclick="saveCurrentOffline()"><svg viewBox="0 0 24 24"><path d="M5 21V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v16l-7-5Z M9 9l2 2 4-4"/></svg></button>
+          <a id="downloadVideoBtn" aria-label="Download video to phone" title="Download video to phone" href="#" download><svg viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg></a>
+        </div>
+        <div class="deck-row transport">
+          <button aria-label="Back 10 seconds" onclick="skipVideo(-10)"><svg viewBox="0 0 32 32"><path d="M9 6a13 13 0 1 1-5 7M10 1 6 7l7 1"/><text x="16" y="21">10</text></svg></button>
+          <button id="playToggle" aria-label="Play"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M7 4v16l13-8Z"/></svg></button>
+          <button aria-label="Forward 10 seconds" onclick="skipVideo(10)"><svg viewBox="0 0 32 32"><path transform="translate(32) scale(-1 1)" d="M9 6a13 13 0 1 1-5 7M10 1 6 7l7 1"/><text x="16" y="21">10</text></svg></button>
+        </div>
+        <div class="deck-row lower-tools">
+          <span id="clock">0:00 / 0:00</span>
+          <button id="soundToggle" aria-label="Mute"><svg viewBox="0 0 24 24"><path d="M3 9h4l5-5v16l-5-5H3Z"/><path id="waves" d="M16 8q4 4 0 8m3-11q7 7 0 14"/></svg></button>
+          <select id="speedSelect" aria-label="Playback speed" onchange="setVideoSpeed(this.value)"><option value="0.75">0.75×</option><option value="1" selected>1×</option><option value="1.25">1.25×</option><option value="1.5">1.5×</option><option value="2">2×</option></select>
+          <button id="expandVideo" aria-label="Full screen" onclick="toggleFullscreen()"><svg viewBox="0 0 24 24"><path d="M4 9V4h5m6 0h5v5m0 6v5h-5m-6 0H4v-5"/></svg></button>
+        </div>
+        <input id="scrub" type="range" aria-label="Seek video" min="0" max="1" value="0" step="0.1">
       </div>
-      <div style="display:flex; gap:5px; flex-wrap:wrap;">
-        <button id="saveOfflineBtn" onclick="saveCurrentOffline()">📥 Save Offline</button>
-        <a id="downloadVideoBtn" href="#" download>⬇ Video to Phone</a>
-        <button onclick="toggleEnhancePanel()" style="border-color:#00e5ff;color:#00e5ff;">✨ Enhance</button>
-        <button onclick="toggleFullscreen()">⛶ Full</button>
-      </div>
-    </div>
     <div id="enhancePanel">
       <div style="display:flex; flex-wrap:wrap; gap:6px; justify-content:space-between; align-items:center; margin-bottom:8px;">
-        <strong style="font-size:12px; color:var(--cyan);">Color Grading &amp; Enhance Video</strong>
+        <strong style="font-size:12px; color:var(--cyan);">Enhance</strong><button class="lab-btn" onclick="toggleEnhancePanel(false)">Done</button></div><div>
         <div style="display:flex; gap:5px; flex-wrap:wrap;">
           <button class="lab-btn active" onclick="applyGradePreset('default', this)">Default</button>
-          <button class="lab-btn" onclick="applyGradePreset('cinema', this)">Cinema ACES</button>
-          <button class="lab-btn" onclick="applyGradePreset('vivid', this)">Vivid Study</button>
-          <button class="lab-btn" onclick="applyGradePreset('night', this)">Night Eye-Care</button>
+          <button class="lab-btn" onclick="applyGradePreset('cinema', this)">Cinema</button>
+          <button class="lab-btn" onclick="applyGradePreset('vivid', this)">Vivid</button>
+          <button class="lab-btn" onclick="applyGradePreset('night', this)">Night</button>
         </div>
       </div>
       <div class="slider-row"><label>Brightness</label><input id="slBright" type="range" min="60" max="150" value="100" oninput="updateVideoFilter()"><span id="valBright">100%</span></div>
       <div class="slider-row"><label>Contrast</label><input id="slContrast" type="range" min="70" max="150" value="100" oninput="updateVideoFilter()"><span id="valContrast">100%</span></div>
       <div class="slider-row"><label>Saturation</label><input id="slSat" type="range" min="50" max="170" value="100" oninput="updateVideoFilter()"><span id="valSat">100%</span></div>
     </div>
+    </div>
+    <div id="offlineStatus" role="status" class="offline-status"></div>
+    <button id="retryVideo" class="lab-btn" hidden onclick="openPlayer(state.activeItem,null,true)">Retry playback</button>
     <div class="notes-stage">
+      <button id="saveOfflineBtn" class="lab-btn" onclick="saveCurrentOffline()">Save Offline</button>
       <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
         <strong style="font-size:13px; color:var(--cyan);">Lecture notes</strong>
         <a id="downloadNotesBtn" class="btn btn-outline" style="padding:4px 10px; font-size:11px;" href="#" download>⬇ PDF to Phone</a>
@@ -1144,11 +1183,16 @@
 
     function clearPlayer() {
       const video=document.getElementById("lectureVideo");
+      if(document.fullscreenElement===deck) document.exitFullscreen().catch(()=>{});
+      deck.classList.remove("expanded");
+      draggingSeek=false;
+      toggleEnhancePanel(false);
       video.onerror=null;
       video.onloadedmetadata=null;
       video.pause();
       video.removeAttribute("src");
       video.load();
+      updatePlay();updateClock();syncFull();
       document.getElementById("notesFrame").src="about:blank";
       for (const key of ["activeBlobUrl","notesBlobUrl"]) {
         if (state[key]) URL.revokeObjectURL(state[key]);
@@ -1172,7 +1216,7 @@
       document.getElementById("playerTitle").textContent=item.title;
       document.getElementById("playerMeta").textContent='Year '+item.year+' • '+item.subject+' • '+item.chapter;
       document.querySelector(".video-stage").style.display=isVideo?"block":"none";
-      document.getElementById("videoControls").style.display=isVideo?"flex":"none";
+      byId("saveOfflineBtn").hidden=isVideo;
       document.getElementById("downloadVideoBtn").style.display=isVideo?"":"none";
       document.getElementById("downloadVideoBtn").href=API+"/api/download/"+item.id+"?kind=video";
       document.getElementById("notesText").textContent=item.description || "";
@@ -1231,8 +1275,93 @@
       v.currentTime = Math.max(0, Math.min(v.duration || Infinity, (v.currentTime || 0) + deltaSec));
     }
     function setVideoSpeed(s) { document.getElementById("lectureVideo").playbackRate = parseFloat(s); }
-    function toggleFullscreen() { const v = document.getElementById("lectureVideo"); if (v.requestFullscreen) v.requestFullscreen(); else if (v.webkitEnterFullscreen) v.webkitEnterFullscreen(); }
-
+    const byId=id=>document.getElementById(id);
+    const deck=byId("deck"), movie=byId("lectureVideo"), scrub=byId("scrub");
+    const playToggle=byId("playToggle"), grades=byId("enhancePanel");
+    let quietTimer, draggingSeek=false;
+    function wakePlayer() {
+      clearTimeout(quietTimer);
+      deck.classList.remove("quiet");
+      if (!movie.paused && !grades.classList.contains("open") && !draggingSeek)
+        quietTimer=setTimeout(()=>deck.classList.add("quiet"),3000);
+    }
+    function toggleEnhancePanel(open=!grades.classList.contains("open")) {
+      grades.classList.toggle("open",open);
+      byId("enhanceBtn").setAttribute("aria-expanded",String(open));
+      wakePlayer();
+    }
+    function videoTime(s) {
+      const n=Math.max(0,Math.floor(s)||0);
+      return Math.floor(n/60)+":"+String(n%60).padStart(2,"0");
+    }
+    function updateClock() {
+      const end=Number.isFinite(movie.duration)?movie.duration:0;
+      scrub.disabled=!end;
+      scrub.max=end||1;
+      if (!draggingSeek) scrub.value=movie.currentTime;
+      const label=videoTime(scrub.value)+" / "+videoTime(end);
+      byId("clock").textContent=label;
+      scrub.setAttribute("aria-valuetext",label);
+    }
+    function updatePlay() {
+      playToggle.setAttribute("aria-label",movie.paused?"Play":"Pause");
+      playToggle.querySelector("path").setAttribute("d",movie.paused?"M7 4v16l13-8Z":"M6 4h3v16H6ZM15 4h3v16h-3Z");
+      wakePlayer();
+    }
+    function togglePlay() {
+      if (movie.paused) movie.play().catch(()=>wakePlayer());
+      else movie.pause();
+    }
+    playToggle.onclick=togglePlay;
+    for(const ev of ["pause","play","ended"]) movie.addEventListener(ev,updatePlay);
+    for(const ev of ["timeupdate","durationchange","emptied","loadedmetadata"]) movie.addEventListener(ev,updateClock);
+    byId("soundToggle").onclick=()=>{movie.muted=!movie.muted};
+    movie.addEventListener("volumechange",()=>{
+      byId("soundToggle").setAttribute("aria-label",movie.muted?"Unmute":"Mute");
+      byId("waves").setAttribute("d",movie.muted?"M16 9l6 6m0-6-6 6":"M16 8q4 4 0 8m3-11q7 7 0 14");
+    });
+    scrub.onpointerdown=event=>{draggingSeek=true;scrub.setPointerCapture(event.pointerId);wakePlayer()};
+    scrub.oninput=()=>{movie.currentTime=Number(scrub.value);updateClock()};
+    scrub.onpointerup=scrub.onpointercancel=scrub.onchange=()=>{draggingSeek=false;wakePlayer()};
+    deck.addEventListener("click",e=>{
+      if(e.target===movie || e.target===byId("videoControls")){
+        if(movie.paused) togglePlay();
+        else if(!deck.classList.contains("quiet")) {deck.classList.add("quiet");return}
+      }
+      wakePlayer();
+    });
+    deck.onpointermove=e=>{if(e.pointerType==="mouse")wakePlayer()};
+    deck.onfocusin=wakePlayer;
+    deck.onkeydown=e=>{
+      wakePlayer();
+      if(e.key==="Escape"){
+        if(grades.classList.contains("open")) toggleEnhancePanel(false);
+        else deck.classList.remove("expanded");
+        syncFull();
+      }
+      if(e.target.closest("input,select,button,a"))return;
+      if(e.key===" ")togglePlay();
+      else if(e.key==="ArrowLeft")skipVideo(-10);
+      else if(e.key==="ArrowRight")skipVideo(10);
+      else return;
+      e.preventDefault();
+    };
+    function syncFull(){
+      const full=document.fullscreenElement===deck||deck.classList.contains("expanded");
+      byId("expandVideo").setAttribute("aria-label",full?"Exit full screen":"Full screen");
+      byId("expandVideo").querySelector("path").setAttribute("d",full?"M9 4v5H4m16 0h-5V4M4 15h5v5m6 0v-5h5":"M4 9V4h5m6 0h5v5m0 6v5h-5m-6 0H4v-5");
+      wakePlayer();
+    }
+    document.addEventListener("fullscreenchange",syncFull);
+    async function toggleFullscreen(){
+      if(document.fullscreenElement===deck) return document.exitFullscreen();
+      if(deck.classList.contains("expanded")) deck.classList.remove("expanded");
+      else {
+        try {if(nativeApp) deck.classList.add("expanded"); else await deck.requestFullscreen()}
+        catch {deck.classList.add("expanded")}
+      }
+      syncFull();
+    }
     // Profile
     async function saveProfile() {
       const payload = { device_id: state.deviceId, full_name: document.getElementById("profName").value.trim() || "Future Doctor", course: document.getElementById("profCourse").value, year: document.getElementById("profYear").value, theme_mode: document.getElementById("profTheme").value };
