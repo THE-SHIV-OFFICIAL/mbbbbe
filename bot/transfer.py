@@ -28,7 +28,7 @@ class ChannelRelay:
             self.destination = chat.id
         return self.destination
 
-    async def copy(self, msg):
+    async def copy(self, msg, *, allow_existing=False):
         address = os.getenv("ARCHIVE_CHANNEL", "").strip()
         if not address:
             return None
@@ -41,7 +41,16 @@ class ChannelRelay:
         async with self.lock:
             target = await self.resolve(address)
             if int(source) == target:
-                return "skipped_destination"
+                # Only an explicit history scan can publish pre-existing archive posts.
+                # Live updates also include our own copies before their receipts commit.
+                if not allow_existing:
+                    return "skipped_destination"
+                db = await asyncio.to_thread(database)
+                receipt = await asyncio.to_thread(db.channel_transfers.find_one, {
+                    "destination": target, "destination_post": msg.id, "state": "copied"})
+                if receipt:
+                    return "skipped_relay"
+                return None
             db = await asyncio.to_thread(database)
             transfers = db.channel_transfers
             ident = f"{source}:{msg.id}:{target}"

@@ -54,6 +54,7 @@ class Progress:
             self.skipped += 1
             label = {
                 "skipped_protected": "Protected",
+                "skipped_relay": "Already relayed from source",
                 "skipped_destination": "Same destination",
                 "skipped_unapproved": "Source not approved",
                 "skipped_unsupported": "Unsupported format",

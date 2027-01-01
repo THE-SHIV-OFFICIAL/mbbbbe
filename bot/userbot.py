@@ -72,7 +72,7 @@ async def send_index_logger(payload: dict, api_result: dict):
     except Exception:
         pass
 
-async def push_to_api(message: Message, notify=True) -> dict:
+async def push_to_api(message: Message, notify=True, *, allow_existing=False) -> dict:
     """Extract metadata from a Telegram channel post and index it via API."""
     media_type = None
     filename = ""
@@ -103,7 +103,7 @@ async def push_to_api(message: Message, notify=True) -> dict:
     else:
         return {"status": "skipped_unsupported"}
 
-    copied = await relay.copy(message)
+    copied = await relay.copy(message, allow_existing=allow_existing)
     if isinstance(copied, str):
         return {"status": copied, "media_type": media_type}
     caption = message.caption or ""
@@ -243,8 +243,7 @@ async def run_manual_index_job(job: dict):
                     raise TransferError("Source not approved in STREAM_CHANNEL_IDS")
                 if source.has_protected_content:
                     raise TransferError("Source restricts saving. Use shareable originals instead.")
-                if source.id == await relay.resolve(os.environ["ARCHIVE_CHANNEL"].strip()):
-                    raise TransferError("Source and destination must be different")
+                await relay.resolve(os.environ["ARCHIVE_CHANNEL"].strip())
             async for msg in userbot.get_chat_history(chat_id, offset_id=end_id + 1 if end_id and end_id < 2147483647 else 0):
                 if end_id and msg.id > end_id:
                     continue
@@ -252,7 +251,7 @@ async def run_manual_index_job(job: dict):
                     break
                 result = None
                 if msg.video or msg.document or msg.photo:
-                    result = await push_to_api(msg, notify=False)
+                    result = await push_to_api(msg, notify=False, allow_existing=True)
                     if result.get("status") == "error":
                         raise RuntimeError(f"API HTTP {result.get('code')} at message {msg.id}")
                 progress.record(msg.id, result)
