@@ -13,7 +13,8 @@ ASSETS = ROOT / "app/assets"
 BASE_SHA256 = "d2ba3d8bf6db72f593011357132c96ef3fea790831bf5dd62c4731f4cf771e54"
 
 
-APK_SHA256 = "9e8cd1aa766102b6ca3225fc465fd8a3170f5b4db7914efc5d7f507c43a88770"
+APK_SHA256 = "febfd6d0e81637b24e1ea94460a306e1f2e9afc6b51cb54a417fa0a74b17865b"
+READER_SHA256 = "9e8cd1aa766102b6ca3225fc465fd8a3170f5b4db7914efc5d7f507c43a88770"
 PLAYER_SHA256 = "ccbb7029b5cac10007d5dc16e155fd612632e49ee8c816cd86e244676f351ee5"
 
 
@@ -34,6 +35,14 @@ def apply_reader(base):
                     else base64.b64decode(c, validate=True) for c in chunks)
 
 
+def apply_order(base):
+    if hashlib.sha256(base).hexdigest() != READER_SHA256:
+        raise RuntimeError("Incomplete reader APK")
+    chunks = json.loads((APK.parent / "preview29.json").read_text())
+    return b"".join(base[c[0]:c[0]+c[1]] if isinstance(c, list)
+                    else base64.b64decode(c, validate=True) for c in chunks)
+
+
 def restore():
     if not APK.exists() or hashlib.sha256(APK.read_bytes()).hexdigest() != APK_SHA256:
         with NamedTemporaryFile(dir=APK.parent, delete=False) as stream:
@@ -42,7 +51,7 @@ def restore():
                 with part.open("rb") as src:
                     copyfileobj(src, stream)
         try:
-            temp.write_bytes(apply_reader(apply_preview(temp.read_bytes())))
+            temp.write_bytes(apply_order(apply_reader(apply_preview(temp.read_bytes()))))
         except Exception:
             temp.unlink()
             raise

@@ -51,7 +51,7 @@
 
   
     // Remote Auto-Update Check (Old APK detects new version/website updates automatically)
-    const CURRENT_APK_CODE = 7;
+    const CURRENT_APK_CODE = 8;
     async function checkAppUpdate() {
       try {
         const res = await fetch(`${API}/api/app-version?t=${Date.now()}`, { cache: "no-store" });
@@ -382,14 +382,14 @@
     .reading-bar,#readerTools:not([hidden]){display:flex;gap:5px;align-items:center;justify-content:space-between;padding:9px 0;font-size:12px;flex-wrap:wrap}
     .reading-bar strong{color:#48e4ff;margin-right:auto}
     #readerTools{position:sticky;top:0;background:#0a0f1d;border-top:1px solid #25354d;color:#c9dcf2}
-    #readerTools button,#pageNumber,#onlineLessons select{border-radius:9px;background:#132239;border:1px solid #324059;color:#eaf4ff;height:36px;min-width:32px;padding:4px;font-size:14px}
+    #readerTools button,#pageNumber,#chapterFilter,#onlineLessons select{border-radius:9px;background:#132239;border:1px solid #324059;color:#eaf4ff;height:36px;min-width:32px;padding:4px;font-size:14px}
     #readerTools button:disabled{opacity:.4}
     #pageNumber{width:45px;text-align:center}
     #paper{overflow:auto;flex:1;min-height:100px;overscroll-behavior:contain;background:#030813;border-radius:8px}
     #paper canvas{display:block;margin:6px auto}
     #pageMessage:not(:empty),#sourceNote,#notesText:not(:empty){color:#b3c5df;font-size:13px;padding:8px 0;line-height:1.6}
     #studyPhoto{object-fit:contain;max-width:100%;min-height:0}
-    #onlineLessons select{width:100%;margin-bottom:10px}
+    #chapterFilter,#onlineLessons select{width:100%;margin-bottom:10px}
     .lesson-card{display:flex;align-items:center;text-align:left;color:var(--text);gap:12px;padding:10px}
     .lesson-card img{width:32%;aspect-ratio:16/9;border-radius:7px;object-fit:cover}
     .lesson-card small{display:block;margin-top:7px;color:var(--muted)}
@@ -439,7 +439,7 @@
           <button class="btn btn-primary" onclick="switchView('years')">Start Studying</button>
           <button class="btn btn-outline" onclick="switchView('tests')">Practice MCQs</button>
           <button class="btn btn-outline" onclick="switchView('lab3d')">3D Lab</button>
-          <a class="btn btn-outline" id="apkLink" href="/download/android.apk" download="BETA.apk">↓ Download Android APK</a>
+          <a class="btn btn-outline" id="apkLink" href="/download/android.apk?v=8" download="BETA-2.9.0.apk">↓ Download Android APK</a>
         </div>
         <div class="home-feature-row">
           <div class="mini-stat"><strong>1st–4th Year</strong>Chapter-wise Library</div>
@@ -463,6 +463,8 @@
           <option value="all">All teachers</option>
           <option>Dr. Anand Mani</option><option>Dr. Rajesh Jambhulkar</option><option>BAJRANG SINGH MBBS</option>
         </select>
+        <select id="ytSubject" aria-label="YouTube subject" onchange="byId('ytChapter').value='';showLessons()"></select>
+        <select id="ytChapter" aria-label="YouTube chapter" onchange="showLessons()"></select>
         <input id="ytQuery" oninput="showLessons()" placeholder="Search topics or teachers" class="search-input">
         <div class="reading-bar"><label><input type="checkbox" id="withNotes" onchange="showLessons()"> With resources</label><small id="ytCount"></small></div>
         <div id="ytGrid" class="grid-3"></div><button hidden id="moreLessons" class="lab-btn">Show more</button>
@@ -474,6 +476,7 @@
         <button class="pill" onclick="selectYearTab(4, this)">4th Year</button>
       </div>
       <div class="pills" id="subjectPills"></div>
+      <select id="chapterFilter" aria-label="Chapter" onchange="renderMediaList()"><option value="">All chapters</option></select>
       <div class="search-box">
         <input class="search-input" id="yearSearch" placeholder="Search all years · chapter or lecture" oninput="searchCatalog()" maxlength="120" />
       </div>
@@ -1036,7 +1039,7 @@
     // Years & Media
     function selectYearTab(y, el) {
       document.getElementById("yearSearch").value="";
-      state.currentYear = y; state.currentSubject = "All";
+      byId('chapterFilter').value='';state.currentYear = y; state.currentSubject = "All";
       document.querySelectorAll("#yearPills .pill").forEach(p => p.classList.remove("active"));
       el.classList.add("active"); renderSubjectPills(); loadLectures();
     }
@@ -1050,8 +1053,10 @@
       const q = searchTerm();
       const grid = document.getElementById("mediaGrid");
       if (!state.media.length && (state.loading || state.mediaError)) {grid.replaceChildren();return;}
-      const filtered = state.media.filter(m => !m.demo && m.media_type===sectionType && (q?matchesTerm(m,q):m.year===state.currentYear) &&
+      let filtered = state.media.map(classify).filter(m => !m.demo && m.media_type===sectionType && (q?matchesTerm(m,q):m.year===state.currentYear) &&
         (state.currentSubject==="All" || m.subject===state.currentSubject));
+      const chapter=choices('chapterFilter',filtered,'chapter','All chapters');
+      filtered=filtered.filter(x=>!chapter||x.chapter===chapter).sort(studyOrder);
       if(!state.mediaError && !state.loading) lectureStatus.textContent=filtered.length+" "+({pdf:"PDFs",video:"videos",photo:"photos"})[sectionType]+" · "+(q?"All years":"Year "+state.currentYear);
       if (!filtered.length && (q || state.currentSubject!=="All")) {
         grid.textContent="No matching files. Try another subject or search.";
@@ -1063,7 +1068,7 @@
       }
       const groups = Object.create(null);
       filtered.forEach(it => {
-        const key = series(it)?.[1] || it.subject+" — "+it.chapter;
+        const key = (q?"Year "+it.year+" · ":"")+it.subject+" — "+it.chapter;
         if (!groups[key]) groups[key] = [];
         groups[key].push(it);
       });
@@ -1076,7 +1081,7 @@
                 <h3>${it.demo ? "Demo · " : ""}${esc(it.title)}</h3>
                 <p>Year ${Number(it.year)} · ${esc(it.subject)} • ${esc(it.chapter)}</p>
                 <div class="tag-row"><span class="tag">${it.media_type==="video"?"▶ Play":esc(it.media_type.toUpperCase())}</span>
-                  ${series(it)?'<span class="tag violet">Part '+series(it)[2]+'</span>':''}
+                  ${it.number!=null?'<span class="tag violet">No. '+it.number+'</span>':''}
                   <span class="tag green">${esc(durationLabel(it)||'Open')}</span></div>
               </div>`).join("")}
           </div>
@@ -1269,7 +1274,7 @@
 
     async function openPlayer(original, offlineRec = null, retry = false) {
       clearPlayer();
-      const item=playbackItem(original);
+      const item=playbackItem(classify(original));
       state.activeItem=item;
       const video=document.getElementById("lectureVideo");
       const status=document.getElementById("offlineStatus");
