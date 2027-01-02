@@ -143,7 +143,7 @@ async def copy_one(client, doc):
     guard = {"_id": doc["_id"], "lease": doc["lease"]}
     bucket = GridFSBucket(db, bucket_name="media", chunk_size_bytes=CHUNK)
     # Leave room for metadata and session leases on shared Atlas clusters.
-    limit = int(os.getenv("GRIDFS_BUDGET_MB", "390"))
+    limit = int(os.getenv("GRIDFS_BUDGET_MB", "280"))
     used = (await asyncio.to_thread(db.command, "dbStats"))["dataSize"]
     if limit and used + media.file_size > limit * 1048576:
         await asyncio.to_thread(db.media_items.update_one, guard,

@@ -44,22 +44,26 @@ def byte_range(value, size):
 
 
 async def read_bytes(client, media, first, last):
-    offset, skip = divmod(first, CHUNK)
-    remaining = last - first + 1
-    source = client.stream_media(media, offset=offset, limit=last // CHUNK - offset + 1)
-    try:
-        async for chunk in source:
-            data = chunk[skip:skip + remaining]
-            skip = 0
-            if data:
-                remaining -= len(data)
-                yield data
-            if not remaining:
-                return
-        if remaining:
+    cursor = first
+    for attempt in range(3):
+        offset, skip = divmod(cursor, CHUNK)
+        source = client.stream_media(media, offset=offset, limit=last // CHUNK - offset + 1)
+        try:
+            async for chunk in source:
+                data = chunk[skip:skip + last - cursor + 1]
+                skip = 0
+                if data:
+                    cursor += len(data)
+                    yield data
+                if cursor > last:
+                    return
             raise IOError("Telegram transfer ended early")
-    finally:
-        await source.aclose()
+        except (OSError, asyncio.TimeoutError):
+            if attempt == 2:
+                raise
+        finally:
+            await source.aclose()
+        await asyncio.sleep(attempt + 1)
 
 
 def check_access(message, channel):

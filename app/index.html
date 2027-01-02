@@ -51,7 +51,7 @@
 
   
     // Remote Auto-Update Check (Old APK detects new version/website updates automatically)
-    const CURRENT_APK_CODE = 6;
+    const CURRENT_APK_CODE = 7;
     async function checkAppUpdate() {
       try {
         const res = await fetch(`${API}/api/app-version?t=${Date.now()}`, { cache: "no-store" });
@@ -373,7 +373,31 @@
     @media(min-width:760px){#parts{grid-template-columns:repeat(2,minmax(0,1fr))}#visibleParts{grid-template-columns:repeat(4,minmax(0,1fr))}}
     .home-cta-row {flex-wrap:wrap}
     </style>
-</head>
+<style>
+    #playerOverlay [hidden],#view-years [hidden]{display:none!important}
+    #fileTypes{gap:5px;display:grid;grid-template-columns:repeat(4,1fr)}
+    #fileTypes .pill{padding:9px 2px;font-size:12px}
+    #localNotes:not([hidden]),#reader:not([hidden]){display:flex;flex-direction:column;min-height:0;flex:1}
+    #localNotes{padding:0 10px 10px}
+    .reading-bar,#readerTools:not([hidden]){display:flex;gap:5px;align-items:center;justify-content:space-between;padding:9px 0;font-size:12px;flex-wrap:wrap}
+    .reading-bar strong{color:#48e4ff;margin-right:auto}
+    #readerTools{position:sticky;top:0;background:#0a0f1d;border-top:1px solid #25354d;color:#c9dcf2}
+    #readerTools button,#pageNumber,#onlineLessons select{border-radius:9px;background:#132239;border:1px solid #324059;color:#eaf4ff;height:36px;min-width:32px;padding:4px;font-size:14px}
+    #readerTools button:disabled{opacity:.4}
+    #pageNumber{width:45px;text-align:center}
+    #paper{overflow:auto;flex:1;min-height:100px;overscroll-behavior:contain;background:#030813;border-radius:8px}
+    #paper canvas{display:block;margin:6px auto}
+    #pageMessage:not(:empty),#sourceNote,#notesText:not(:empty){color:#b3c5df;font-size:13px;padding:8px 0;line-height:1.6}
+    #studyPhoto{object-fit:contain;max-width:100%;min-height:0}
+    #onlineLessons select{width:100%;margin-bottom:10px}
+    .lesson-card{display:flex;align-items:center;text-align:left;color:var(--text);gap:12px;padding:10px}
+    .lesson-card img{width:32%;aspect-ratio:16/9;border-radius:7px;object-fit:cover}
+    .lesson-card small{display:block;margin-top:7px;color:var(--muted)}
+    #moreLessons{margin:18px auto;padding:12px 24px}
+    #onlinePlayer{overflow:auto;padding:12px;background:#080e1b}
+    #embedSlot iframe{width:100%;aspect-ratio:16/9;max-height:72vh;border:none;background:black;margin-bottom:12px}
+    #lessonLinks a{margin:5px 6px 0 0;overflow-wrap:anywhere}
+  </style></head>
 <body>
   <div id="betaLoader">
     <svg class="ecg-pulse" width="84" height="84" viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg">
@@ -427,7 +451,22 @@
 
     <!-- YEARS -->
     <section id="view-years" class="view">
-      <div class="section-title">MBBS Lectures &amp; PDFs (Year-Wise)</div>
+      <div class="section-title">Study library</div>
+      <div id="fileTypes" class="pills">
+        <button class="pill active" data-kind="video" aria-pressed="true" onclick="chooseType(this)">Videos</button>
+        <button class="pill" data-kind="pdf" onclick="chooseType(this)">PDFs</button>
+        <button class="pill" data-kind="photo" onclick="chooseType(this)">Photos</button>
+        <button class="pill" data-kind="youtube" onclick="chooseType(this)">YouTube</button>
+      </div>
+      <section hidden id="onlineLessons">
+        <select aria-label="Choose teacher" onchange="teacher=this.value;showLessons()">
+          <option value="all">All teachers</option>
+          <option>Dr. Anand Mani</option><option>Dr. Rajesh Jambhulkar</option><option>BAJRANG SINGH MBBS</option>
+        </select>
+        <input id="ytQuery" oninput="showLessons()" placeholder="Search topics or teachers" class="search-input">
+        <div class="reading-bar"><label><input type="checkbox" id="withNotes" onchange="showLessons()"> With resources</label><small id="ytCount"></small></div>
+        <div id="ytGrid" class="grid-3"></div><button hidden id="moreLessons" class="lab-btn">Show more</button>
+      </section>
       <div class="pills" id="yearPills">
         <button class="pill active" onclick="selectYearTab(1, this)">1st Year</button>
         <button class="pill" onclick="selectYearTab(2, this)">2nd Year</button>
@@ -438,7 +477,7 @@
       <div class="search-box">
         <input class="search-input" id="yearSearch" placeholder="Search all years · chapter or lecture" oninput="searchCatalog()" maxlength="120" />
       </div>
-      <div style="display:flex;align-items:center;gap:12px;justify-content:space-between;margin:12px 0">
+      <div id="listActions" style="display:flex;align-items:center;gap:12px;justify-content:space-between;margin:12px 0">
         <small role="status" id="lectureStatus"></small>
         <button class="btn btn-outline" id="refreshLectures" onclick="loadLectures()">Refresh</button>
       </div>
@@ -680,17 +719,37 @@
     </div>
     <div id="offlineStatus" role="status" class="offline-status"></div>
     <button id="retryVideo" class="lab-btn" hidden onclick="openPlayer(state.activeItem,null,true)">Retry playback</button>
-    <div class="notes-stage">
-      <button id="saveOfflineBtn" class="lab-btn" onclick="saveCurrentOffline()">Save Offline</button>
-      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
-        <strong style="font-size:13px; color:var(--cyan);">Lecture notes</strong>
-        <a id="downloadNotesBtn" class="btn btn-outline" style="padding:4px 10px; font-size:11px;" href="#" download>⬇ PDF to Phone</a>
+    <section id="onlinePlayer" hidden>
+      <div id="embedSlot"></div>
+      <a class="btn btn-primary" id="externalVideo" rel="noopener" target="_blank">Open on YouTube ↗</a>
+      <p id="sourceNote"></p><div id="lessonLinks"></div>
+    </section>
+    <div id="localNotes" class="notes-stage">
+      <div class="reading-bar">
+        <strong id="fileLabel"></strong>
+        <button id="saveOfflineBtn" class="lab-btn" onclick="saveCurrentOffline()">Save offline</button>
+        <a id="downloadNotesBtn" class="lab-btn" download>Download</a>
       </div>
-      <div class="pdf-watermark">SHIV</div><iframe id="notesFrame" class="notes-iframe" src="about:blank"></iframe>
-      <div id="notesText" style="margin-top:10px; font-size:13px; color:#cbd5e1;"></div>
+      <section id="reader" hidden>
+        <div id="readerTools" hidden>
+          <button id="pageBack" aria-label="Previous page">‹</button>
+          <input id="pageNumber" aria-label="Page" type="number" min="1" value="1" inputmode="numeric"><span id="pageTotal"></span>
+          <button id="pageNext" aria-label="Next page">›</button>
+          <button id="smaller" aria-label="Zoom out">−</button>
+          <button id="fitPaper" title="Fit to width">100%</button>
+          <button id="bigger" aria-label="Zoom in">+</button>
+        </div>
+        <div id="pageMessage" role="status"></div>
+        <button hidden class="lab-btn" id="readRetry" onclick="openPlayer(state.activeItem,null,true)">Retry PDF</button>
+        <div id="paper"></div>
+      </section>
+      <img id="studyPhoto" hidden alt="Study image">
+      <div id="notesText"></div>
     </div>
   </div>
 
+  <script src="/static/assets/reader.js"></script>
+  <script src="/static/assets/library.js"></script>
   <!-- Notifications Modal (Broadcasts & /upload Alerts) -->
   <div id="notifModal" class="modal-backdrop">
     <div class="modal-box">
@@ -925,7 +984,7 @@
     }
     async function loadLectures() {
       clearTimeout(searchTimer);
-      const q=searchTerm(),year=state.currentYear, key="beta.catalog.v2."+year;
+      const q=searchTerm(),year=state.currentYear, key="beta.catalog.v3."+year;
       lectureRequest?.abort();
       lectureRequest=new AbortController();
       const signal=lectureRequest.signal;
@@ -991,14 +1050,15 @@
       const q = searchTerm();
       const grid = document.getElementById("mediaGrid");
       if (!state.media.length && (state.loading || state.mediaError)) {grid.replaceChildren();return;}
-      const filtered = state.media.filter(m => (q?matchesTerm(m,q):m.year===state.currentYear) &&
+      const filtered = state.media.filter(m => !m.demo && m.media_type===sectionType && (q?matchesTerm(m,q):m.year===state.currentYear) &&
         (state.currentSubject==="All" || m.subject===state.currentSubject));
+      if(!state.mediaError && !state.loading) lectureStatus.textContent=filtered.length+" "+({pdf:"PDFs",video:"videos",photo:"photos"})[sectionType]+" · "+(q?"All years":"Year "+state.currentYear);
       if (!filtered.length && (q || state.currentSubject!=="All")) {
-        grid.textContent="No matching lectures. Try another subject or search.";
+        grid.textContent="No matching files. Try another subject or search.";
         return;
       }
       if (!filtered.length) {
-        document.getElementById("mediaGrid").innerHTML = `<div class="card" style="grid-column:1/-1;"><h3>No lectures indexed yet</h3><p>Use /upload or /manualindex in the bot to add lectures in sequence.</p></div>`;
+        document.getElementById("mediaGrid").innerHTML = `<div class="card" style="grid-column:1/-1;"><h3>No files in this section yet</h3><p>Use /upload or /manualindex in the bot to add lectures in sequence.</p></div>`;
         return;
       }
       const groups = Object.create(null);
@@ -1193,7 +1253,13 @@
       video.removeAttribute("src");
       video.load();
       updatePlay();updateClock();syncFull();
-      document.getElementById("notesFrame").src="about:blank";
+      reader.close();
+      byId("embedSlot").replaceChildren();
+      byId("onlinePlayer").hidden=true;
+      byId("localNotes").hidden=false;
+      byId("studyPhoto").hidden=true;
+      byId("studyPhoto").removeAttribute("src");
+      byId("downloadNotesBtn").hidden=true;
       for (const key of ["activeBlobUrl","notesBlobUrl"]) {
         if (state[key]) URL.revokeObjectURL(state[key]);
         state[key]=null;
@@ -1226,14 +1292,33 @@
       if (saved?.mediaBlob) state.activeBlobUrl=URL.createObjectURL(saved.mediaBlob);
       if (saved?.pdfBlob) state.notesBlobUrl=URL.createObjectURL(saved.pdfBlob);
       const notes=isVideo?(state.notesBlobUrl || item.notes_pdf_url):(state.activeBlobUrl || item.file_url);
-      const frame=document.getElementById("notesFrame");
+
       const dl=document.getElementById("downloadNotesBtn");
-      dl.style.display=notes?"":"none";
+      dl.hidden=!notes;
       dl.textContent=item.media_type==="photo"?"↓ Photo":"↓ PDF";
       dl.href=state.notesBlobUrl || API+"/api/download/"+item.id+"?kind="+(item.media_type==="photo"?"photo":"pdf");
-      frame.style.display=notes?"block":"none";
-      document.querySelector(".pdf-watermark").style.display=notes?"block":"none";
-      frame.src=notes||"about:blank";
+      if(!isVideo && state.activeBlobUrl)dl.href=state.activeBlobUrl;
+      for(const link of [dl,byId('downloadVideoBtn')]){
+        link.onclick=!item.telegram_post||link.href.startsWith("blob:")?null:async event=>{
+          event.preventDefault();
+          try{
+            const response=await fetch(item.file_url,{method:"HEAD",cache:"no-store"});
+            if(state.activeItem!==item)return;
+            if(!response.ok)throw Error();
+            const a=document.createElement("a");
+            a.href=link.href;a.download="";document.body.append(a);a.click();a.remove();
+          }catch{if(state.activeItem===item)info("Download temporarily unavailable. Try again shortly.")}
+        };
+      }
+      const photo=item.media_type==="photo";
+      byId("fileLabel").textContent=photo?"Photo":notes?"PDF reader":"Lecture details";
+      if(photo){
+        const img=byId("studyPhoto");
+        img.hidden=false;img.alt=item.title;
+        img.onerror=()=>info("Photo unavailable. Please try again later.");
+        img.src=notes;
+      }else if(notes)reader.open(notes);
+      if(!isVideo)byId("notesText").textContent="";
       if (!isVideo) return;
       video.onloadedmetadata=()=>{
         video.playbackRate=Number(document.getElementById("speedSelect").value);

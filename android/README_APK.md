@@ -1,4 +1,4 @@
-# BETA Android 2.7.0
+# BETA Android 2.8.0
 
 The website serves the signed preview at `/download/android.apk`. The preview is for testing. It installs alongside earlier previews with independent storage. It is signed with a temporary key. Production distribution requires your own stable signing key. An existing install signed with another key cannot be upgraded in place.
 
@@ -9,3 +9,4 @@ Use JDK 17, Gradle 8.7 and Android SDK 34. Run `gradle :app:assembleDebug` in th
 The 2.7 preview reuses the compiled wrapper and models from 2.6. The manifest, bundled player and service worker were updated before signing. downloads/preview27.json interleaves base64 literals and [offset, length] references to the base APK in downloads/parts. prepare_assets.py verifies both SHA-256 hashes before installing the result.
 
 For a new standalone release build, increment versionCode and CURRENT_APK_CODE, replace downloads/parts with the new APK split in numeric order, remove the apply_preview step and update APK_SHA256, APP_VERSION_CODE and APP_VERSION_NAME. Remove generated downloads/BETA.apk and verify a clean restore before shipping. Alternatively set APP_UPDATE_URL to a trusted HTTPS .apk URL.
+The 2.8 preview applies downloads/preview28.json to the verified 2.7 package. The web build extracts the pinned PDF.js modules, license and channel catalog from this signed APK.

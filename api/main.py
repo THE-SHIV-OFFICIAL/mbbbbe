@@ -34,7 +34,7 @@ APP_DIR = ROOT_DIR / "app"
 app = FastAPI(
     title="BETA MBBS Study API",
     description="Backend API for BETA MBBS Study App, Auto-Index Bot, /upload & /broadcast, Online MCQ Tests, Practicals & 3D Lab.",
-    version="2.7.0",
+    version="2.8.0",
 )
 
 app.mount("/static/assets", StaticFiles(directory=APP_DIR / "assets"), name="assets")
@@ -558,11 +558,11 @@ def get_app_version():
     """Remote APK & Web App version manifest for auto-update checks."""
     return {
         "app_name": os.getenv("APP_NAME", "BETA"),
-        "version_code": int(os.getenv("APP_VERSION_CODE", "6")),
-        "version_name": os.getenv("APP_VERSION_NAME", "2.7.0"),
+        "version_code": int(os.getenv("APP_VERSION_CODE", "7")),
+        "version_name": os.getenv("APP_VERSION_NAME", "2.8.0"),
         "force_update": os.getenv("APP_FORCE_UPDATE", "false").lower() == "true",
         "apk_url": "/download/android.apk",
-        "release_notes": os.getenv("APP_RELEASE_NOTES", "In-video controls and fullscreen Enhance. This preview installs separately. Keep the old app for its offline files."),
+        "release_notes": os.getenv("APP_RELEASE_NOTES", "PDF reader, separate media tabs and YouTube lectures. This preview installs separately. Keep the old app for its offline files."),
     }
 
 

@@ -13,7 +13,8 @@ ASSETS = ROOT / "app/assets"
 BASE_SHA256 = "d2ba3d8bf6db72f593011357132c96ef3fea790831bf5dd62c4731f4cf771e54"
 
 
-APK_SHA256 = "ccbb7029b5cac10007d5dc16e155fd612632e49ee8c816cd86e244676f351ee5"
+APK_SHA256 = "9e8cd1aa766102b6ca3225fc465fd8a3170f5b4db7914efc5d7f507c43a88770"
+PLAYER_SHA256 = "ccbb7029b5cac10007d5dc16e155fd612632e49ee8c816cd86e244676f351ee5"
 
 
 def apply_preview(base):
@@ -25,6 +26,14 @@ def apply_preview(base):
                     else base64.b64decode(chunk, validate=True) for chunk in chunks)
 
 
+def apply_reader(base):
+    if hashlib.sha256(base).hexdigest() != PLAYER_SHA256:
+        raise RuntimeError("Incomplete player APK")
+    chunks = json.loads((APK.parent / "preview28.json").read_text())
+    return b"".join(base[c[0]:c[0]+c[1]] if isinstance(c, list)
+                    else base64.b64decode(c, validate=True) for c in chunks)
+
+
 def restore():
     if not APK.exists() or hashlib.sha256(APK.read_bytes()).hexdigest() != APK_SHA256:
         with NamedTemporaryFile(dir=APK.parent, delete=False) as stream:
@@ -33,7 +42,7 @@ def restore():
                 with part.open("rb") as src:
                     copyfileobj(src, stream)
         try:
-            temp.write_bytes(apply_preview(temp.read_bytes()))
+            temp.write_bytes(apply_reader(apply_preview(temp.read_bytes())))
         except Exception:
             temp.unlink()
             raise
@@ -42,6 +51,8 @@ def restore():
             raise RuntimeError("Incomplete Android preview. Restore downloads/parts from Git.")
         temp.replace(APK)
     with ZipFile(APK) as bundle:
+        for name in ("pdf.js", "pdf.worker.js", "PDFJS-LICENSE", "lectures.json"):
+            (ASSETS / name).write_bytes(bundle.read("assets/assets/" + name))
         for key, info in json.loads((ASSETS / "models.json").read_text()).items():
             path = ASSETS / (key + ".glb")
             if path.exists() and hashlib.sha256(path.read_bytes()).hexdigest() == info["sha"]:
