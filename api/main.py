@@ -94,6 +94,7 @@ async def restore_mongo():
             await asyncio.to_thread(mongo_sync.restore_catalog, SessionLocal, IndexPayload, MediaItem)
             app.state.mongo_ready = True
             print("[ARCHIVE] MongoDB catalog connected and restored", flush=True)
+            await asyncio.to_thread(mongo_sync.log_capacity)
             return
         except Exception as exc:
             logging.warning("Mongo catalog unavailable (%s), retrying", type(exc).__name__)
@@ -118,7 +119,9 @@ async def embedded_indexer():
             logging.error(SESSION_HELP)
             return
         except Exception as error:
-            logging.error("Telegram unavailable (%s), retrying", type(error).__name__)
+            logging.error("Telegram unavailable (%s code=%s quota=%s), retrying",
+                          type(error).__name__, getattr(error, "code", None),
+                          "quota" in str(error).lower())
             await asyncio.sleep(max(60, getattr(error, "value", 0) or 0)
                                 if type(error).__name__ == "FloodWait" else 60)
 
@@ -225,7 +228,7 @@ def health(db: Session = Depends(get_db)):
         "free_for_all": True,
         "support_channel": os.getenv("SUPPORT_CHANNEL_URL", "https://t.me/betabot_hub"),
         "owner": os.getenv("OWNER_URL", "https://t.me/sukoon_s"),
-        "total_media": db.query(func.count(MediaItem.id)).scalar() or 0,
+        "total_media": db.query(func.count(MediaItem.id)).filter(MediaItem.source != "seed_demo").scalar() or 0,
         "total_practicals": db.query(func.count(PracticalItem.id)).scalar() or 0,
         "total_mcqs": db.query(func.count(QuizQuestion.id)).scalar() or 0,
     }
@@ -233,11 +236,11 @@ def health(db: Session = Depends(get_db)):
 
 @app.get("/api/stats")
 def stats(db: Session = Depends(get_db)):
-    by_year = {str(y): db.query(func.count(MediaItem.id)).filter(MediaItem.year == y).scalar() or 0 for y in (1, 2, 3, 4)}
+    by_year = {str(y): db.query(func.count(MediaItem.id)).filter(MediaItem.source != "seed_demo").filter(MediaItem.year == y).scalar() or 0 for y in (1, 2, 3, 4)}
     return {
-        "total_videos": db.query(func.count(MediaItem.id)).filter(MediaItem.media_type == "video").scalar() or 0,
-        "total_pdfs": db.query(func.count(MediaItem.id)).filter(MediaItem.media_type == "pdf").scalar() or 0,
-        "total_photos": db.query(func.count(MediaItem.id)).filter(MediaItem.media_type == "photo").scalar() or 0,
+        "total_videos": db.query(func.count(MediaItem.id)).filter(MediaItem.source != "seed_demo").filter(MediaItem.media_type == "video").scalar() or 0,
+        "total_pdfs": db.query(func.count(MediaItem.id)).filter(MediaItem.source != "seed_demo").filter(MediaItem.media_type == "pdf").scalar() or 0,
+        "total_photos": db.query(func.count(MediaItem.id)).filter(MediaItem.source != "seed_demo").filter(MediaItem.media_type == "photo").scalar() or 0,
         "total_practicals": db.query(func.count(PracticalItem.id)).scalar() or 0,
         "total_mcqs": db.query(func.count(QuizQuestion.id)).scalar() or 0,
         "total_users": db.query(func.count(UserProfile.id)).scalar() or 0,
@@ -265,7 +268,7 @@ def list_media(
     limit: int = Query(100, ge=1, le=500),
     db: Session = Depends(get_db),
 ):
-    query = db.query(MediaItem)
+    query = db.query(MediaItem).filter(MediaItem.source != "seed_demo")
     if year is not None:
         query = query.filter(MediaItem.year == year)
     if subject:
@@ -319,7 +322,7 @@ def list_media(
 @app.post("/api/media/{item_id}/track")
 def track_media(item_id: int, action: str = Query("view", pattern="^(view|download)$"), db: Session = Depends(get_db)):
     item = db.query(MediaItem).filter(MediaItem.id == item_id).first()
-    if not item:
+    if not item or item.source == "seed_demo":
         raise HTTPException(status_code=404, detail="Media item not found")
     if action == "download":
         item.downloads = (item.downloads or 0) + 1
@@ -639,7 +642,7 @@ async def serve_media(request, item, download=False):
 @app.api_route("/api/stream/{item_id}", methods=["GET", "HEAD"])
 async def web_stream(request: Request, item_id: int, db: Session = Depends(get_db)):
     item = db.get(MediaItem, item_id)
-    if not item:
+    if not item or item.source == "seed_demo":
         raise HTTPException(404, "Unknown lecture")
     db.expunge(item)
     db.close()
@@ -650,7 +653,7 @@ async def web_stream(request: Request, item_id: int, db: Session = Depends(get_d
 async def download_media_item(request: Request, item_id: int, kind: str = Query("video"), db: Session = Depends(get_db)):
     """Proxy download endpoint forcing Content-Disposition: attachment for cross-origin Video & PDF files."""
     item = db.query(MediaItem).filter(MediaItem.id == item_id).first()
-    if not item:
+    if not item or item.source == "seed_demo":
         raise HTTPException(status_code=404, detail="Media item not found")
 
     if kind.lower() == "pdf":

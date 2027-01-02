@@ -98,6 +98,16 @@ def restore_catalog(factory, schema, model):
                 sql.rollback()
 
 
+def log_capacity():
+    try:
+        db = database()
+        stats = db.command("dbStats")
+        print("[ARCHIVE] data MB", stats["dataSize"] // 1048576,
+              "files", db.media.files.count_documents({}), archive_status(), flush=True)
+    except Exception as exc:
+        log.warning("Cannot read storage statistics (%s)", type(exc).__name__)
+
+
 def claim(source):
     return database().media_items.find_one_and_update(
         {"source": source, "archive": {"$in": ["queued", "copying"]}, "due": {"$lte": now()}},
@@ -132,6 +142,14 @@ async def copy_one(client, doc):
     scope = "owner" if owner else ("public" if target == channel and message.chat.username else "private")
     guard = {"_id": doc["_id"], "lease": doc["lease"]}
     bucket = GridFSBucket(db, bucket_name="media", chunk_size_bytes=CHUNK)
+    # Leave room for metadata and session leases on shared Atlas clusters.
+    limit = int(os.getenv("GRIDFS_BUDGET_MB", "390"))
+    used = (await asyncio.to_thread(db.command, "dbStats"))["dataSize"]
+    if limit and used + media.file_size > limit * 1048576:
+        await asyncio.to_thread(db.media_items.update_one, guard,
+            {"$set": {"archive": "metadata_only", "error": "archive_budget"},
+             "$unset": {"lease": ""}})
+        return
     upload = bucket.open_upload_stream(str(doc["_id"])+"."+ALLOWED[kind][mime],
                                        metadata={"mime": mime, "item": doc["_id"]})
     try:
@@ -182,7 +200,7 @@ async def archive_worker(client, source):
                 if type(exc).__name__ == "FloodWait":
                     await asyncio.sleep(delay)
         except Exception as exc:
-            log.warning("Archive unavailable (%s)", type(exc).__name__)
+            log.warning("Archive unavailable (%s code=%s quota=%s)", type(exc).__name__, getattr(exc,"code",None), "quota" in str(exc).lower())
             await asyncio.sleep(30)
 
 
